@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -12,15 +14,32 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from examen.adaptive.loop import (
+    NoMoreQuestionsError,
     QuestionPool,
     SessionState,
     init_session_state,
+    is_session_complete,
+    on_correct,
+    on_wrong,
     select_next_question,
+)
+from examen.adaptive.scoring import (
+    brier_score,
+    contribution,
+    jaccard_similarity,
+    miscalibration_delta,
 )
 from examen.artifact.loader import load_artifact
 from examen.store.repo import upsert_repo
 from examen.store.schema import open_db
-from examen.store.session import SessionRecord, insert_session
+from examen.store.session import (
+    AnswerRecord,
+    SessionRecord,
+    finalize_session,
+    insert_answer,
+    insert_session,
+)
+from examen.store.topic import resolve_topic
 
 # In-memory session state cache (keyed by session_id).
 # Single-process, single-user; lost on restart (which is fine for v1 — resume
@@ -45,6 +64,79 @@ def _find_question(artifact: dict, qid: str) -> dict:  # type: ignore[type-arg]
             if q["id"] == qid:
                 return q  # type: ignore[no-any-return]
     raise HTTPException(status_code=404, detail=f"question {qid} not found")
+
+
+def _grade(question: dict, choices: list[str]) -> float:  # type: ignore[type-arg]
+    """Return correctness in [0, 1] for this answer to this question."""
+    if question["type"] == "mc":
+        if len(choices) != 1:
+            return 0.0
+        return 1.0 if choices[0] == question["answer"]["correct"] else 0.0
+    if question["type"] == "blast_radius":
+        user_set = set(choices)
+        correct_set = set(question["answer"]["correct_set"])
+        return jaccard_similarity(user_set, correct_set)
+    return 0.0
+
+
+def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
+    """Compute aggregates from the answer table and write topic_session + session totals."""
+    # Overall aggregates from answer table
+    overall = conn.execute(
+        "SELECT AVG(score), AVG(miscalibration_delta), COUNT(*) "
+        "FROM answer WHERE session_id = ?",
+        (session_id,),
+    ).fetchone()
+    overall_score = overall[0] if overall[0] is not None else 0.0
+    overall_calibration = overall[1] if overall[1] is not None else 0.0
+    qcount = overall[2] or 0
+
+    # Per-topic aggregates → topic_session rows
+    topic_rows = conn.execute(
+        """
+        SELECT topic_id, COUNT(*), AVG(score), AVG(miscalibration_delta)
+        FROM answer
+        WHERE session_id = ?
+        GROUP BY topic_id
+        """,
+        (session_id,),
+    ).fetchall()
+
+    state = _SESSION_STATES[session_id]
+
+    for topic_id, qcount_t, t_score, t_calib in topic_rows:
+        label_row = conn.execute(
+            "SELECT current_label FROM topic WHERE topic_id = ?", (topic_id,),
+        ).fetchone()
+        label = label_row[0]
+        # Find the artifact topic matching this label to get the file set
+        artifact_topic = next(
+            (t for t in artifact["topics"] if t["label"] == label),
+            None,
+        )
+        if artifact_topic is None:
+            continue
+        # floor_difficulty from in-memory state (0 means never passed, store as NULL)
+        floor = state.topics[artifact_topic["id"]].floor_difficulty
+        floor_value: int | None = floor if floor >= 1 else None
+        conn.execute(
+            "INSERT INTO topic_session("
+            "session_id, topic_id, questions_count, topic_score, "
+            "topic_calibration, floor_difficulty, cluster_file_set_json) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (
+                session_id, topic_id, qcount_t, t_score, t_calib,
+                floor_value, json.dumps(artifact_topic["files"]),
+            ),
+        )
+
+    finalize_session(
+        conn,
+        session_id=session_id,
+        total_questions_shown=qcount,
+        overall_score=overall_score,
+        overall_calibration=overall_calibration,
+    )
 
 
 def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
@@ -180,6 +272,118 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
         return _render_stage2(
             request, session_id, question,
             state.questions_answered + 1, len(artifact["questions"]), topic_label,
+        )
+
+    @app.post("/session/{session_id}/question/{question_id}/submit")
+    async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
+        key = (session_id, question_id)
+        if key not in confidence_locks:
+            raise HTTPException(status_code=409, detail="confidence not committed")
+        confidence = confidence_locks[key]
+
+        form = await request.form()
+        choices = list(form.getlist("choice"))
+        # Coerce to plain strings (form values are always str for non-file inputs)
+        choices_str: list[str] = [c if isinstance(c, str) else "" for c in choices]
+
+        question = _find_question(app.state.artifact, question_id)
+        correctness = _grade(question, choices_str)
+        weight = float(question.get("weight", 1.0))
+        contrib = contribution(correctness=correctness, confidence=confidence, weight=weight)
+        miscalib = miscalibration_delta(correctness=correctness, confidence=confidence)
+
+        conn = open_db(app.state.history_db_path)
+        try:
+            artifact = app.state.artifact
+            topic = next(t for t in artifact["topics"] if t["id"] == question["topic_id"])
+            repo_id = conn.execute(
+                "SELECT repo_id FROM session WHERE session_id = ?", (session_id,),
+            ).fetchone()[0]
+            topic_id, _ = resolve_topic(
+                conn, repo_id=repo_id,
+                label=topic["label"], files=topic["files"],
+            )
+            now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            insert_answer(conn, AnswerRecord(
+                session_id=session_id, question_id=question_id, topic_id=topic_id,
+                question_type=question["type"], difficulty=question["difficulty"],
+                is_drill=bool(question.get("is_drill", False)),
+                confidence=confidence, correctness=correctness, score=contrib,
+                miscalibration_delta=miscalib,
+                shown_at=now_iso, answered_at=now_iso,
+            ))
+
+            # Update in-memory adaptive state
+            state = _SESSION_STATES[session_id]
+            t_state = state.topics[question["topic_id"]]
+            t_state.miscalib += weight * miscalib
+            state.questions_answered += 1
+            state.budget_remaining -= 1
+            if correctness >= 0.5:
+                on_correct(state, topic_id=question["topic_id"])
+            else:
+                on_wrong(state, topic_id=question["topic_id"])
+
+            # Decide: next question or results?
+            if is_session_complete(state):
+                _finalize(conn, session_id, app.state.artifact)
+                return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
+            try:
+                next_q = select_next_question(state, _SESSION_POOLS[session_id])
+            except NoMoreQuestionsError:
+                _finalize(conn, session_id, app.state.artifact)
+                return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
+
+            state.asked_question_ids.add(next_q["id"])
+            state.topics[next_q["topic_id"]].questions_asked += 1
+            topic_label = next(t["label"] for t in artifact["topics"]
+                               if t["id"] == next_q["topic_id"])
+            return templates.TemplateResponse(
+                request=request, name="question_stage1.html",
+                context={
+                    "question": next_q, "session_id": session_id,
+                    "topic_label": topic_label,
+                    "qnum": state.questions_answered + 1,
+                    "qtotal": len(artifact["questions"]),
+                },
+            )
+        finally:
+            conn.close()
+
+    @app.get("/session/{session_id}/results")
+    async def results(session_id: str, request: Request):  # type: ignore[no-untyped-def]
+        conn = open_db(app.state.history_db_path)
+        try:
+            row = conn.execute(
+                "SELECT total_questions_shown, overall_score, overall_calibration "
+                "FROM session WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="session not found")
+            qshown, overall_score, overall_calib = row
+            topic_rows = conn.execute(
+                "SELECT t.current_label, ts.topic_score, ts.topic_calibration, ts.floor_difficulty "
+                "FROM topic_session ts JOIN topic t USING(topic_id) "
+                "WHERE ts.session_id = ? ORDER BY t.current_label",
+                (session_id,),
+            ).fetchall()
+            topics = [
+                {
+                    "label": r[0], "score": r[1], "calibration": r[2],
+                    "floor": r[3],
+                    "warn_overconfidence": (r[2] is not None and r[2] > 0.25),
+                }
+                for r in topic_rows
+            ]
+        finally:
+            conn.close()
+        return templates.TemplateResponse(
+            request=request, name="results.html",
+            context={
+                "qshown": qshown, "overall_score": overall_score or 0.0,
+                "overall_calib": overall_calib or 0.0, "topics": topics,
+            },
         )
 
     return app

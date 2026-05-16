@@ -1,0 +1,29 @@
+{# src/examen/templates/results.html #}
+{% extends "base.html" %}
+{% block title %}Results{% endblock %}
+{% block content %}
+<section class="results">
+  <h1>Results</h1>
+  <p class="overall">
+    Overall <strong>{{ "%.2f"|format(overall_score) }}</strong>
+    · Calibration delta <strong>{{ "%+.2f"|format(overall_calib) }}</strong>
+    · {{ qshown }} questions
+  </p>
+  <h2>Topic heatmap</h2>
+  <table class="heatmap">
+    <thead><tr><th>Topic</th><th>Score</th><th>Calibration</th><th>Floor</th><th></th></tr></thead>
+    <tbody>
+    {% for t in topics %}
+      <tr class="{{ 'warn' if t.warn_overconfidence else '' }}">
+        <td>{{ t.label }}</td>
+        <td>{{ "%.2f"|format(t.score) }}</td>
+        <td>{{ "%+.2f"|format(t.calibration) }}</td>
+        <td>{{ t.floor if t.floor else "—" }}</td>
+        <td>{% if t.warn_overconfidence %}⚠ overconfident{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <a href="/start">Done</a>
+</section>
+{% endblock %}
