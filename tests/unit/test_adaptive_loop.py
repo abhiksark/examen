@@ -155,3 +155,95 @@ def test_on_wrong_during_drill_exits_at_level_1() -> None:
     on_wrong(state, topic_id="auth")
     assert t.level == 1
     assert t.drilling is False        # exited at level 1
+
+
+from examen.adaptive.loop import (
+    NoMoreQuestionsError,
+    QuestionPool,
+    select_next_question,
+)
+
+
+def _q(qid: str, topic: str, difficulty: int, is_drill: bool = False) -> dict[str, object]:
+    return {
+        "id": qid, "topic_id": topic, "difficulty": difficulty,
+        "is_drill": is_drill, "type": "mc", "weight": 1.0,
+        "context": {"files": []}, "prompt": "", "answer": {},
+        "verification": {"source": "codegraph"},
+    }
+
+
+def test_select_baseline_rotates_topics() -> None:
+    state = init_session_state(topic_ids=["a", "b"], question_budget=10)
+    pool = QuestionPool(
+        baseline=[
+            _q("q1", "a", 2), _q("q2", "a", 2),
+            _q("q3", "b", 2), _q("q4", "b", 2),
+        ],
+        drill_by_topic={"a": [], "b": []},
+    )
+    first = select_next_question(state, pool)
+    state.asked_question_ids.add(first["id"])
+    state.topics[first["topic_id"]].questions_asked += 1
+    second = select_next_question(state, pool)
+    assert first["topic_id"] != second["topic_id"]
+
+
+def test_select_baseline_matches_level() -> None:
+    state = init_session_state(topic_ids=["a"], question_budget=10)
+    state.topics["a"].level = 3
+    pool = QuestionPool(
+        baseline=[_q("q1", "a", 2), _q("q2", "a", 3), _q("q3", "a", 5)],
+        drill_by_topic={"a": []},
+    )
+    q = select_next_question(state, pool)
+    assert q["difficulty"] == 3
+
+
+def test_select_baseline_closest_difficulty_when_no_exact() -> None:
+    state = init_session_state(topic_ids=["a"], question_budget=10)
+    state.topics["a"].level = 3
+    pool = QuestionPool(
+        baseline=[_q("q1", "a", 1), _q("q2", "a", 5)],
+        drill_by_topic={"a": []},
+    )
+    q = select_next_question(state, pool)
+    # Either is equidistant; deterministic tiebreak: prefer lower
+    assert q["difficulty"] == 1
+
+
+def test_select_drill_when_drilling() -> None:
+    state = init_session_state(topic_ids=["a", "b"], question_budget=10)
+    state.topics["a"].drilling = True
+    state.topics["a"].drill_budget = 2
+    state.topics["a"].level = 2
+    pool = QuestionPool(
+        baseline=[_q("q1", "a", 3), _q("q2", "b", 3)],
+        drill_by_topic={
+            "a": [_q("d1", "a", 1, is_drill=True), _q("d2", "a", 2, is_drill=True)],
+            "b": [],
+        },
+    )
+    q = select_next_question(state, pool)
+    assert q["is_drill"] is True
+    assert q["topic_id"] == "a"
+    assert q["difficulty"] == 2  # matches level
+
+
+def test_select_skips_already_asked() -> None:
+    state = init_session_state(topic_ids=["a"], question_budget=10)
+    state.asked_question_ids.add("q1")
+    pool = QuestionPool(
+        baseline=[_q("q1", "a", 2), _q("q2", "a", 2)],
+        drill_by_topic={"a": []},
+    )
+    q = select_next_question(state, pool)
+    assert q["id"] == "q2"
+
+
+def test_select_raises_when_exhausted() -> None:
+    state = init_session_state(topic_ids=["a"], question_budget=10)
+    state.asked_question_ids = {"q1"}
+    pool = QuestionPool(baseline=[_q("q1", "a", 2)], drill_by_topic={"a": []})
+    with pytest.raises(NoMoreQuestionsError):
+        select_next_question(state, pool)
