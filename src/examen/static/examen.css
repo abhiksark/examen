@@ -1,32 +1,100 @@
 /* src/examen/static/examen.css */
+
+/* ------------------------------------------------------------------ */
+/* Design tokens                                                       */
+/* ------------------------------------------------------------------ */
 :root {
-  --fg: #1a1a1a;
-  --bg: #fafafa;
-  --warn: #b45309;
+  --bg: #f7f4ee;
+  --fg: #1f1d1a;
+  --muted: #8a847b;
+  --border: #ece6d6;
+  --surface-2: #fcfaf3;
+  --accent: #1f1d1a;
   --good: #15803d;
-  --muted: #6b7280;
-  --border: #e5e7eb;
+  --warn: #b45309;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+
+  --font-ui: ui-sans-serif, "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
 }
-body { font-family: system-ui, -apple-system, sans-serif; color: var(--fg);
-       background: var(--bg); margin: 0; }
-.examen-root { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
 
-h1, h2, h3 { margin-top: 0; }
+[data-theme="dark"] {
+  --bg: #15171c;
+  --fg: #e6e8ec;
+  --muted: #7a8290;
+  --border: #262a33;
+  --surface-2: #1e2128;
+  --accent: #5fd0c1;
+  --good: #4ade80;
+  --warn: #f4a85c;
+}
 
-dl.quiz-meta { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1rem; }
-dl.quiz-meta dt { font-weight: 600; color: var(--muted); }
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+*, *::before, *::after { box-sizing: border-box; }
 
-button { font: inherit; padding: 0.5rem 1rem; border: 1px solid var(--fg);
-         background: var(--fg); color: var(--bg); cursor: pointer; border-radius: 4px; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+}
 
-.q-header { display: flex; gap: 1.5rem; color: var(--muted); margin-bottom: 1rem;
-            padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
-.q-body { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
-.code-context .code-file h3 { font-family: ui-monospace, monospace; font-size: 0.9rem;
-                              color: var(--muted); }
-.prompt { font-size: 1.1rem; }
+body {
+  min-height: 100vh;
+}
 
-table.heatmap { width: 100%; border-collapse: collapse; margin: 1rem 0; }
-table.heatmap th, table.heatmap td { padding: 0.5rem; border-bottom: 1px solid var(--border);
-                                      text-align: left; }
-table.heatmap tr.warn td { color: var(--warn); font-weight: 600; }
+.examen-root {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-4) var(--space-8);
+}
+
+h1 { font-size: 1.375rem; font-weight: 500; line-height: 1.2; margin: 0; }
+h2 { font-size: 1.125rem; font-weight: 500; margin: var(--space-6) 0 var(--space-3); }
+h3 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 var(--space-2); }
+
+p { margin: 0 0 var(--space-3); }
+
+a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--accent); }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+button {
+  background: var(--fg);
+  color: var(--bg);
+  border: 1px solid var(--fg);
+  border-radius: 4px;
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+  transition: opacity 180ms ease, background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+button:hover:not(:disabled) { opacity: 0.85; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion                                                      */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Components added in later phases. */
