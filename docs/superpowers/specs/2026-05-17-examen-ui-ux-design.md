@@ -90,7 +90,7 @@ Page max-width: `760px`, centered, 3rem top margin, 4rem bottom margin.
 
 ### 4.1 `.chip` (confidence)
 
-A row of 5 chips. Each chip is 80×72px (5-column grid with `0.5rem` gap), shows a number (18px) and a verbatim mental-state label (11px, `--muted`) under it.
+A row of 5 chips, laid out as `grid-template-columns: repeat(5, minmax(0, 1fr))` so they shrink on narrow viewports rather than overflow. Each chip is at least 72px tall, shows a number (18px) and a verbatim mental-state label (11px, `--muted`) under it.
 
 | Number | Label |
 |---|---|
@@ -125,7 +125,7 @@ Line numbers: rendered as a non-selectable left gutter (`user-select: none`), `-
 
 ### 4.3 `.bead-row`
 
-10 dots (6px circles, 8px gaps), inline-flex.
+A row of dots (6px circles, 8px gaps), inline-flex. Length is dynamic: it starts at the baseline question count from the artifact and grows as the user enters drills (server pushes the updated count via the partial). The `aria-label` updates accordingly (`"Question 3 of 12"` once two drills have been inserted).
 
 | State | Style |
 |---|---|
@@ -149,7 +149,7 @@ Topics are placed into cells. Each occupied cell is a `.topic-cell` containing a
 - Score 0.33–0.66 → `tier-2` (`--muted` background, `--bg` text)
 - Score < 0.33 → `tier-1` (`--border` background, `--fg` text)
 
-Override: any topic with miscalibration delta < −0.20 AND in the top confidence row (high-confidence-wrong corner) → `--warn` background, `--bg` text, regardless of tier.
+Override: any topic in the high-confidence row (`4–5`) AND in one of the two leftmost correctness columns (score < 0.4) — i.e., the high-confidence-and-wrong corner — gets `--warn` background, `--bg` text, regardless of tier. This is the literal "confidently wrong" cell the tool exists to surface.
 
 Cell hover shows a small tooltip (`<title>`-based, accessible by default): `auth/middleware · score 0.85 · calibration +0.02`. Click scrolls to the topic-detail card below.
 
@@ -248,8 +248,8 @@ Knowledge × calibration
 
          wrong               right
         ┌────┬────┬────┬────┬────┐
-very    │ ·  │ ·  │ ·  │auth│bill│  ← billing is the
-sure    │    │    │    │    │ ⚠  │     dangerous cell
+very    │bill│ ·  │ ·  │ ·  │auth│  ← billing in the
+sure    │ ⚠  │    │    │    │    │     dangerous cell
         ├────┼────┼────┼────┼────┤
 somewhat│ ·  │ ·  │ api│ ·  │ ·  │
         ├────┼────┼────┼────┼────┤
@@ -283,7 +283,7 @@ You knew it, and you knew you knew it. Solid.
 
 ### 6.1 `_load_code_context(repo_root: Path, file_ref: dict) -> str`
 
-Reads `repo_root / file_ref["path"]` and slices to `file_ref["lines"]` (format: `"start-end"`, both 1-indexed inclusive). Returns the raw source string.
+Reads `repo_root / file_ref["path"]` and slices to `file_ref["lines"]` (1-indexed inclusive). The schema declares `lines` as a free-form string, but in practice the generator emits one of: `"38-48"` (range), `"38"` (single line), or `"38,55-60"` (comma-separated mix). The helper parses all three forms; anything else falls back to the whole file with a `(unparseable line spec: {lines})` note. Returns the raw source string.
 
 Failure modes (all degrade, never raise to the response):
 - File missing → returns `(file not available at {path})`
