@@ -22,7 +22,9 @@ class SchemaVersionError(ArtifactLoadError):
 
 
 def _load_schema() -> dict[str, Any]:
-    schema_text = resources.files("examen.artifact").joinpath("schema.json").read_text(encoding="utf-8")
+    schema_text = (
+        resources.files("examen.artifact").joinpath("schema.json").read_text(encoding="utf-8")
+    )
     return cast(dict[str, Any], json.loads(schema_text))
 
 

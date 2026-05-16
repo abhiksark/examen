@@ -19,7 +19,9 @@ def client_and_db(tmp_path: Path) -> tuple[TestClient, Path]:
     return TestClient(app), db_path
 
 
-def test_session_start_creates_session_and_returns_stage1(client_and_db: tuple[TestClient, Path]) -> None:
+def test_session_start_creates_session_and_returns_stage1(
+    client_and_db: tuple[TestClient, Path],
+) -> None:
     client, _ = client_and_db
     r = client.post("/session/start")
     assert r.status_code == 200

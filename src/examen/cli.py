@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
 import socket
 import webbrowser
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import click
@@ -57,10 +58,8 @@ def serve(artifact: Path, port: int, history_db: Path, no_browser: bool) -> None
     click.echo(f"Examen running at: {url}")
 
     if not no_browser:
-        try:
+        with contextlib.suppress(webbrowser.Error):
             webbrowser.open(url)
-        except webbrowser.Error:
-            pass  # headless; URL printed above is enough
 
     app = build_app(artifact_path=artifact, history_db_path=history_db)
     uvicorn.run(app, host="127.0.0.1", port=chosen_port, log_level="info")
@@ -217,7 +216,7 @@ def _parse_duration(s: str) -> timedelta:
 @click.option("--yes", is_flag=True, help="Skip confirmation prompt.")
 def prune(history_db: Path, older_than: str, yes: bool) -> None:
     """Delete completed sessions older than the given duration."""
-    cutoff = datetime.now(timezone.utc) - _parse_duration(older_than)
+    cutoff = datetime.now(UTC) - _parse_duration(older_than)
     cutoff_iso = cutoff.isoformat(timespec="seconds")
     conn = _open_db(history_db)
     try:
@@ -229,10 +228,9 @@ def prune(history_db: Path, older_than: str, yes: bool) -> None:
         if count == 0:
             click.echo("Nothing to prune.")
             return
-        if not yes:
-            if not click.confirm(f"Delete {count} sessions older than {older_than}?"):
-                click.echo("Aborted.")
-                return
+        if not yes and not click.confirm(f"Delete {count} sessions older than {older_than}?"):
+            click.echo("Aborted.")
+            return
         ids = [
             r[0]
             for r in conn.execute(

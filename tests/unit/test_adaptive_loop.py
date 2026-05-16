@@ -4,9 +4,13 @@
 import pytest
 
 from examen.adaptive.loop import (
-    SessionState,
-    TopicState,
+    NoMoreQuestionsError,
+    QuestionPool,
     init_session_state,
+    is_session_complete,
+    on_correct,
+    on_wrong,
+    select_next_question,
 )
 
 
@@ -35,9 +39,6 @@ def test_init_empty_topics() -> None:
 def test_init_invalid_budget() -> None:
     with pytest.raises(ValueError, match="budget"):
         init_session_state(topic_ids=["a"], question_budget=0)
-
-
-from examen.adaptive.loop import on_correct
 
 
 def test_on_correct_baseline_escalates() -> None:
@@ -92,9 +93,6 @@ def test_on_correct_during_drill_records_floor() -> None:
     on_correct(state, topic_id="auth")
     # Passed at level 1, so floor is now 1
     assert t.floor_difficulty == 1
-
-
-from examen.adaptive.loop import on_wrong
 
 
 def test_on_wrong_baseline_enters_drill() -> None:
@@ -155,13 +153,6 @@ def test_on_wrong_during_drill_exits_at_level_1() -> None:
     on_wrong(state, topic_id="auth")
     assert t.level == 1
     assert t.drilling is False        # exited at level 1
-
-
-from examen.adaptive.loop import (
-    NoMoreQuestionsError,
-    QuestionPool,
-    select_next_question,
-)
 
 
 def _q(qid: str, topic: str, difficulty: int, is_drill: bool = False) -> dict[str, object]:
@@ -247,9 +238,6 @@ def test_select_raises_when_exhausted() -> None:
     pool = QuestionPool(baseline=[_q("q1", "a", 2)], drill_by_topic={"a": []})
     with pytest.raises(NoMoreQuestionsError):
         select_next_question(state, pool)
-
-
-from examen.adaptive.loop import is_session_complete
 
 
 def test_complete_when_budget_zero() -> None:

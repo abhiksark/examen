@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -24,7 +24,6 @@ from examen.adaptive.loop import (
     select_next_question,
 )
 from examen.adaptive.scoring import (
-    brier_score,
     contribution,
     jaccard_similarity,
     miscalibration_delta,
@@ -80,7 +79,10 @@ def _grade(question: dict, choices: list[str]) -> float:  # type: ignore[type-ar
 
 
 def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
-    """Compute aggregates from the answer table and write topic_session + session totals. Idempotent."""
+    """Compute aggregates from the answer table and write topic_session + session totals.
+
+    Idempotent.
+    """
     # No-op if already finalized
     row = conn.execute(
         "SELECT completed_at FROM session WHERE session_id = ?",
@@ -209,7 +211,9 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
         question = select_next_question(state, pool)
         state.asked_question_ids.add(question["id"])
         state.topics[question["topic_id"]].questions_asked += 1
-        topic_label = next(t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"])
+        topic_label = next(
+            t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
+        )
         return templates.TemplateResponse(
             request=request,
             name="question_stage1.html",
@@ -262,7 +266,9 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
 
         artifact = app.state.artifact
         question = _find_question(artifact, question_id)
-        topic_label = next(t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"])
+        topic_label = next(
+            t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
+        )
         state = _SESSION_STATES[session_id]
         qnum = state.questions_answered + 1
         qtotal = len(artifact["questions"])
@@ -275,7 +281,9 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
             raise HTTPException(status_code=409, detail="confidence not committed")
         artifact = app.state.artifact
         question = _find_question(artifact, question_id)
-        topic_label = next(t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"])
+        topic_label = next(
+            t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
+        )
         state = _SESSION_STATES[session_id]
         return _render_stage2(
             request, session_id, question,
@@ -323,7 +331,7 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
                 conn, repo_id=repo_id,
                 label=topic["label"], files=topic["files"],
             )
-            now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            now_iso = datetime.now(UTC).isoformat(timespec="seconds")
             insert_answer(conn, AnswerRecord(
                 session_id=session_id, question_id=question_id, topic_id=topic_id,
                 question_type=question["type"], difficulty=question["difficulty"],

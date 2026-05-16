@@ -7,7 +7,7 @@ from pathlib import Path
 
 from examen.store.repo import upsert_repo
 from examen.store.schema import open_db
-from examen.store.topic import JACCARD_THRESHOLD, resolve_topic
+from examen.store.topic import resolve_topic
 
 
 def _seed_topic_session(conn: sqlite3.Connection, topic_id: int, files: list[str]) -> None:

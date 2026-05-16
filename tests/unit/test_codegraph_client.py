@@ -61,7 +61,10 @@ def test_get_impact_radius_unknown_symbol(tmp_path: Path) -> None:
 
 
 def test_get_impact_radius_handles_missing_table(tmp_path: Path) -> None:
-    """If the real codegraph schema doesn't have an 'impact' table, returns empty set rather than crashing."""
+    """If the real codegraph schema doesn't have an 'impact' table, returns empty set.
+
+    Guards against crashing when schema differs from expected.
+    """
     db = tmp_path / ".code-review-graph" / "codegraph.db"
     db.parent.mkdir(parents=True, exist_ok=True)
     # Create a db with no 'impact' table (simulates a different real schema)

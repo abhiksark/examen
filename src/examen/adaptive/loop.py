@@ -153,7 +153,8 @@ def select_next_question(
 
 
 def is_session_complete(state: SessionState) -> bool:
-    """A session is complete when budget is spent OR every topic has a floor and no drill is active."""
+    """A session is complete when budget is spent OR every topic has a floor and no drill is active.
+    """
     if state.budget_remaining <= 0:
         return True
     all_floors = all(

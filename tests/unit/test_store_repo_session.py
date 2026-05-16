@@ -1,10 +1,9 @@
 # tests/unit/test_store_repo_session.py
 """Tests for repo and session CRUD."""
 
-from datetime import datetime, timezone
-from pathlib import Path
-
 import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -48,7 +47,7 @@ def test_insert_and_list_session(tmp_path: Path) -> None:
         branch="main", mode_kind="diff", mode_params_json="{}",
         artifact_path="/tmp/q.json", generator_model="claude-opus-4-7",
         codegraph_version="2.3.3",
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=datetime.now(UTC).isoformat(),
     ))
     sessions = list_sessions_for_repo(conn, repo_id=repo.repo_id)
     assert len(sessions) == 1
@@ -62,7 +61,7 @@ def test_insert_answer_and_finalize(tmp_path: Path) -> None:
         session_id="s1", repo_id=repo.repo_id, commit_sha="abc",
         branch="main", mode_kind="diff", mode_params_json="{}",
         artifact_path="/tmp/q.json", generator_model="m", codegraph_version="v",
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=datetime.now(UTC).isoformat(),
     ))
     conn.execute(
         "INSERT INTO topic(repo_id, stable_key, current_label) VALUES(?, ?, ?)",
