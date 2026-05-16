@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "quiz_id": "fixture-small-01",
+  "generated_at": "2026-05-17T10:30:00Z",
+  "generator": {
+    "model": "claude-opus-4-7",
+    "codegraph_version": "2.3.3",
+    "skill_version": "0.1.0"
+  },
+  "repo": {
+    "root": "/tmp/fixture-repo",
+    "commit": "abc1234",
+    "branch": "main",
+    "dirty": false
+  },
+  "mode": {
+    "kind": "diff",
+    "params": { "base": "main", "since_commits": 3 }
+  },
+  "topics": [
+    { "id": "auth", "label": "Authentication", "files": ["src/auth/session.py", "src/auth/middleware.py"], "leiden_community_id": 3 },
+    { "id": "billing", "label": "Billing", "files": ["src/billing/invoice.py"], "leiden_community_id": 7 },
+    { "id": "api", "label": "API routes", "files": ["src/api/users.py"], "leiden_community_id": 2 }
+  ],
+  "questions": [
+    {
+      "id": "q1", "topic_id": "auth", "type": "mc", "difficulty": 2, "weight": 1.0, "is_drill": false,
+      "context": { "files": [{ "path": "src/auth/session.py", "lines": "12-30" }], "preamble": "" },
+      "prompt": "What does refresh_token raise on expiry?",
+      "answer": {
+        "options": [
+          { "id": "a", "text": "Returns None" },
+          { "id": "b", "text": "Raises TokenExpiredError" },
+          { "id": "c", "text": "Refreshes silently" },
+          { "id": "d", "text": "Logs the user out" }
+        ],
+        "correct": "b",
+        "explanation": "See line 19"
+      },
+      "verification": { "source": "codegraph", "queries": [] }
+    },
+    {
+      "id": "q2", "topic_id": "auth", "type": "blast_radius", "difficulty": 3, "weight": 1.0, "is_drill": false,
+      "context": { "files": [{ "path": "src/auth/session.py", "lines": "12-48" }] },
+      "prompt": "Which files break if Session.user_id changes type?",
+      "answer": {
+        "candidates": ["src/auth/session.py", "src/auth/middleware.py", "src/api/users.py", "src/billing/invoice.py"],
+        "correct_set": ["src/auth/session.py", "src/auth/middleware.py", "src/api/users.py"],
+        "scoring": "jaccard"
+      },
+      "verification": { "source": "codegraph", "queries": [{ "tool": "get_impact_radius_tool", "args": { "symbol": "Session.user_id" } }] }
+    },
+    {
+      "id": "q3", "topic_id": "billing", "type": "mc", "difficulty": 2, "weight": 1.0, "is_drill": false,
+      "context": { "files": [{ "path": "src/billing/invoice.py", "lines": "1-40" }] },
+      "prompt": "What currency does Invoice.total default to?",
+      "answer": {
+        "options": [
+          { "id": "a", "text": "USD" },
+          { "id": "b", "text": "EUR" },
+          { "id": "c", "text": "Configurable, no default" },
+          { "id": "d", "text": "GBP" }
+        ],
+        "correct": "a"
+      },
+      "verification": { "source": "codegraph", "queries": [] }
+    },
+    {
+      "id": "q4", "topic_id": "api", "type": "mc", "difficulty": 2, "weight": 1.0, "is_drill": false,
+      "context": { "files": [{ "path": "src/api/users.py", "lines": "1-30" }] },
+      "prompt": "Which HTTP method does /users/me accept?",
+      "answer": {
+        "options": [
+          { "id": "a", "text": "GET" },
+          { "id": "b", "text": "POST" },
+          { "id": "c", "text": "PUT" },
+          { "id": "d", "text": "DELETE" }
+        ],
+        "correct": "a"
+      },
+      "verification": { "source": "codegraph", "queries": [] }
+    },
+    {
+      "id": "q5", "topic_id": "api", "type": "blast_radius", "difficulty": 3, "weight": 1.0, "is_drill": false,
+      "context": { "files": [{ "path": "src/api/users.py", "lines": "1-60" }] },
+      "prompt": "Which files break if UserResponse fields change?",
+      "answer": {
+        "candidates": ["src/api/users.py", "src/api/serializers.py", "src/auth/session.py"],
+        "correct_set": ["src/api/users.py", "src/api/serializers.py"],
+        "scoring": "jaccard"
+      },
+      "verification": { "source": "codegraph", "queries": [] }
+    }
+  ],
+  "drill_questions": {
+    "auth": [
+      {
+        "id": "d_auth_1", "topic_id": "auth", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
+        "context": { "files": [{ "path": "src/auth/session.py", "lines": "1-10" }] },
+        "prompt": "What does Session represent?",
+        "answer": { "options": [{ "id": "a", "text": "A user session" }, { "id": "b", "text": "A DB connection" }], "correct": "a" },
+        "verification": { "source": "codegraph", "queries": [] }
+      },
+      {
+        "id": "d_auth_2", "topic_id": "auth", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
+        "context": { "files": [{ "path": "src/auth/middleware.py", "lines": "1-10" }] },
+        "prompt": "What does the auth middleware do?",
+        "answer": { "options": [{ "id": "a", "text": "Logs requests" }, { "id": "b", "text": "Validates session tokens" }], "correct": "b" },
+        "verification": { "source": "codegraph", "queries": [] }
+      }
+    ],
+    "billing": [
+      {
+        "id": "d_bill_1", "topic_id": "billing", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
+        "context": { "files": [{ "path": "src/billing/invoice.py", "lines": "1-20" }] },
+        "prompt": "What is an Invoice?",
+        "answer": { "options": [{ "id": "a", "text": "A bill" }, { "id": "b", "text": "A receipt" }], "correct": "a" },
+        "verification": { "source": "codegraph", "queries": [] }
+      },
+      {
+        "id": "d_bill_2", "topic_id": "billing", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
+        "context": { "files": [{ "path": "src/billing/invoice.py", "lines": "20-40" }] },
+        "prompt": "What does Invoice.total compute?",
+        "answer": { "options": [{ "id": "a", "text": "Sum of line items" }, { "id": "b", "text": "Random number" }], "correct": "a" },
+        "verification": { "source": "codegraph", "queries": [] }
+      }
+    ],
+    "api": [
+      {
+        "id": "d_api_1", "topic_id": "api", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
+        "context": { "files": [{ "path": "src/api/users.py", "lines": "1-15" }] },
+        "prompt": "What does /users/me return?",
+        "answer": { "options": [{ "id": "a", "text": "Current user" }, { "id": "b", "text": "All users" }], "correct": "a" },
+        "verification": { "source": "codegraph", "queries": [] }
+      }
+    ]
+  }
+}
