@@ -1,0 +1,9 @@
+{# src/examen/templates/_bead_row.html #}
+{# Required context: beads = list of dicts {state: 'past'|'current'|'future', kind: 'baseline'|'drill'}
+   plus qnum (int), qtotal (int) #}
+<div class="bead-row" aria-label="Question {{ qnum }} of {{ qtotal }}">
+  {% for b in beads %}
+    <span class="bead bead--{{ b.state }} bead--{{ b.kind }}"></span>
+  {% endfor %}
+  <span class="bead-row__counter">Q {{ qnum }} / {{ qtotal }}</span>
+</div>
