@@ -213,6 +213,43 @@ def _topic_verdict(*, score: float, calibration: float, floor: int) -> str:
     return "Mixed signal. Worth a second pass when you have time."
 
 
+def _conf_band(avg_conf: float) -> str:
+    if avg_conf >= 3.5:
+        return "very_sure"
+    if avg_conf >= 2.5:
+        return "somewhat"
+    return "unsure"
+
+
+def _score_bucket(score: float) -> int:
+    """Bin score in [0,1] into 0..4."""
+    # Treat 1.0 as the top bucket (not its own out-of-range bin).
+    if score >= 1.0:
+        return 4
+    if score < 0.0:
+        return 0
+    return int(score * 5)
+
+
+def _heatmap_grid(topics: list[dict]) -> dict[str, list[list[dict]]]:  # type: ignore[type-arg]
+    """Bin topics into a 3x5 grid: (confidence_band, correctness_bucket).
+
+    Topic dicts must carry `avg_confidence` (1–5 float) and `score` (0–1 float).
+    Returns an ordered dict keyed by confidence band (very_sure, somewhat,
+    unsure), each value a 5-element list of topic lists.
+    """
+    grid: dict[str, list[list[dict]]] = {  # type: ignore[type-arg]
+        "very_sure": [[] for _ in range(5)],
+        "somewhat": [[] for _ in range(5)],
+        "unsure": [[] for _ in range(5)],
+    }
+    for t in topics:
+        band = _conf_band(float(t["avg_confidence"]))
+        bucket = _score_bucket(float(t["score"]))
+        grid[band][bucket].append(t)
+    return grid
+
+
 def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
     """Compute aggregates from the answer table and write topic_session + session totals.
 
