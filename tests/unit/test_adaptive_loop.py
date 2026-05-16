@@ -92,3 +92,66 @@ def test_on_correct_during_drill_records_floor() -> None:
     on_correct(state, topic_id="auth")
     # Passed at level 1, so floor is now 1
     assert t.floor_difficulty == 1
+
+
+from examen.adaptive.loop import on_wrong
+
+
+def test_on_wrong_baseline_enters_drill() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.level = 3
+    on_wrong(state, topic_id="auth")
+    assert t.drilling is True
+    assert t.drill_ceiling == 3       # remembered the missed level
+    assert t.drill_budget == 2
+    assert t.level == 2               # dropped one notch
+
+
+def test_on_wrong_baseline_at_level_1_drops_to_1() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.level = 1
+    on_wrong(state, topic_id="auth")
+    assert t.level == 1               # cannot go below MIN_LEVEL
+    assert t.drilling is True
+
+
+def test_on_wrong_during_drill_decrements_budget() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.drilling = True
+    t.drill_budget = 2
+    t.drill_ceiling = 4
+    t.level = 3
+    on_wrong(state, topic_id="auth")
+    assert t.drill_budget == 1
+    assert t.level == 2
+    assert t.drilling is True
+
+
+def test_on_wrong_during_drill_exits_at_zero_budget() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.drilling = True
+    t.drill_budget = 1
+    t.drill_ceiling = 4
+    t.level = 2
+    on_wrong(state, topic_id="auth")
+    assert t.drill_budget == 0
+    assert t.drilling is False        # exited; floor not found (stays 0)
+
+
+def test_on_wrong_during_drill_exits_at_level_1() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.drilling = True
+    t.drill_budget = 2
+    t.drill_ceiling = 4
+    t.level = 2
+    on_wrong(state, topic_id="auth")
+    assert t.level == 1
+    assert t.drilling is True         # budget remaining
+    on_wrong(state, topic_id="auth")
+    assert t.level == 1
+    assert t.drilling is False        # exited at level 1

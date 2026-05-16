@@ -79,9 +79,11 @@ def on_wrong(state: SessionState, *, topic_id: str) -> None:
         t.level = max(t.level - 1, MIN_LEVEL)
     else:
         # Already drilling
+        prev_level = t.level
         t.drill_budget -= 1
         t.level = max(t.level - 1, MIN_LEVEL)
-        if t.level == MIN_LEVEL or t.drill_budget == 0:
+        # Exit drill when budget is spent or we cannot go lower
+        if t.drill_budget == 0 or (t.level == MIN_LEVEL and prev_level == MIN_LEVEL):
             t.drilling = False
 
 
