@@ -1,0 +1,66 @@
+# tests/unit/test_cli_history.py
+"""Tests for examen history and trend CLI commands."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from click.testing import CliRunner
+
+from examen.cli import main
+from examen.store.repo import upsert_repo
+from examen.store.schema import open_db
+from examen.store.session import SessionRecord, finalize_session, insert_session
+
+
+def _seed(db_path: Path) -> None:
+    conn = open_db(db_path)
+    repo = upsert_repo(conn, canonical_path="/foo", display_name="foo")
+    insert_session(conn, SessionRecord(
+        session_id="s1", repo_id=repo.repo_id, commit_sha="abc1234",
+        branch="main", mode_kind="diff", mode_params_json="{}",
+        artifact_path="/tmp/q.json", generator_model="claude-opus-4-7",
+        codegraph_version="2.3.3", generated_at="2026-05-17T10:00:00Z",
+    ))
+    finalize_session(conn, session_id="s1", total_questions_shown=5,
+                    overall_score=0.71, overall_calibration=0.05)
+    conn.close()
+
+
+def test_history_lists_sessions(tmp_path: Path) -> None:
+    db = tmp_path / "h.db"
+    _seed(db)
+    runner = CliRunner()
+    result = runner.invoke(main, ["history", "--history-db", str(db)])
+    assert result.exit_code == 0, result.output
+    assert "s1" in result.output
+    assert "0.71" in result.output
+    assert "foo" in result.output
+
+
+def test_history_filters_by_repo(tmp_path: Path) -> None:
+    db = tmp_path / "h.db"
+    _seed(db)
+    runner = CliRunner()
+    result = runner.invoke(main, [
+        "history", "--history-db", str(db), "--repo", "/foo",
+    ])
+    assert result.exit_code == 0
+    assert "s1" in result.output
+
+    result2 = runner.invoke(main, [
+        "history", "--history-db", str(db), "--repo", "/other",
+    ])
+    assert result2.exit_code == 0
+    assert "No sessions" in result2.output
+
+
+def test_trend_emits_ascii(tmp_path: Path) -> None:
+    db = tmp_path / "h.db"
+    _seed(db)
+    runner = CliRunner()
+    result = runner.invoke(main, [
+        "trend", "--history-db", str(db), "--repo", "/foo",
+    ])
+    assert result.exit_code == 0
+    assert "0.71" in result.output
