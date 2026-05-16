@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -149,6 +151,46 @@ def _load_code_context(repo_root: Path, file_ref: dict) -> str:  # type: ignore[
     if truncated:
         result += "\n(truncated)"
     return result
+
+
+_PY_KEYWORDS = (
+    "def class if elif else return raise try except finally "
+    "for while import from as with yield lambda pass break continue "
+    "in is not and or None True False async await global nonlocal"
+).split()
+_PY_KEYWORD_RE = re.compile(r"\b(" + "|".join(_PY_KEYWORDS) + r")\b")
+_PY_STRING_RE = re.compile(r"('''.*?'''|\"\"\".*?\"\"\"|\".*?\"|'.*?')", re.DOTALL)
+_PY_COMMENT_RE = re.compile(r"(#[^\n]*)")
+
+
+def _highlight_python(src: str) -> str:
+    """Light regex-based Python syntax wrapping.
+
+    Wraps keywords in <b>, comments in <i class="cm">, and string literals in
+    <span class="str">. HTML-escapes the input first so any markup inside the
+    source becomes safe entities before our wrappers go in.
+
+    Not a real tokenizer: doesn't handle f-string expressions or nested quoting
+    perfectly. Acceptable — this is visual emphasis, not parsing. Failure mode
+    is wrong emphasis, never wrong rendering.
+    """
+    if not src:
+        return ""
+    # quote=False keeps ' and " as-is so the string regex can match them;
+    # < and > are still escaped, which is the safety-critical part.
+    escaped = html.escape(src, quote=False)
+    # Order matters: strings first (so keywords inside strings don't get
+    # wrapped), then comments, then keywords on what's left.
+    escaped = _PY_STRING_RE.sub(r'<span class="str">\1</span>', escaped)
+    escaped = _PY_COMMENT_RE.sub(r'<i class="cm">\1</i>', escaped)
+    # Apply keyword wrapping only to segments OUTSIDE existing tags, so we
+    # don't accidentally bold the word 'class' that lives inside the attribute
+    # of a <span class="str"> wrapper we just inserted.
+    parts = re.split(r"(<[^>]+>)", escaped)
+    for i, part in enumerate(parts):
+        if not part.startswith("<"):
+            parts[i] = _PY_KEYWORD_RE.sub(r"<b>\1</b>", part)
+    return "".join(parts)
 
 
 def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
