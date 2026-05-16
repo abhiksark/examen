@@ -19,19 +19,33 @@ def client_and_db(tmp_path: Path) -> tuple[TestClient, Path]:
     return TestClient(app), db_path
 
 
-def test_results_page_after_all_answered(client_and_db: tuple[TestClient, Path]) -> None:
-    """Walk through all 5 questions and confirm the results page renders + DB has aggregates."""
+def test_results_page_after_all_answered(
+    client_and_db: tuple[TestClient, Path],
+) -> None:
+    """Walk through all 5 baseline questions with q4 deliberately wrong and verify
+    grading is recorded, finalize succeeds, results render, and DB invariants hold."""
     client, db_path = client_and_db
     client.post("/session/start")
     sid = "fixture-small-01"
-    # Walk through each fixture question. Pick "a" for MC and first candidate for blast_radius.
-    # Confidence 3 throughout.
-    strategies = [
-        ("q1", 3, [("choice", "a")]),
-        ("q2", 3, [("choice", "src/auth/session.py")]),
-        ("q3", 3, [("choice", "a")]),
-        ("q4", 3, [("choice", "a")]),
-        ("q5", 3, [("choice", "src/api/users.py")]),
+    # Correct answers per the fixture (q1=b, q2=full set, q3=a, q4=a, q5=full set).
+    # Confidence 4 throughout.
+    # q4 (api mc) is deliberately answered WRONG ('b' instead of 'a') so the api
+    # topic enters drill mode after q4 and has no floor yet. This prevents early
+    # completion after q4 (all-floors condition cannot be satisfied until q5 lands
+    # correctly, which exits the api drill and sets the floor → 5 questions total).
+    strategies: list[tuple[str, int, dict[str, list[str]]]] = [
+        ("q1", 4, {"choice": ["b"]}),  # correct
+        ("q2", 4, {"choice": [
+            "src/auth/session.py",
+            "src/auth/middleware.py",
+            "src/api/users.py",
+        ]}),  # correct
+        ("q3", 4, {"choice": ["a"]}),  # correct
+        ("q4", 4, {"choice": ["b"]}),  # wrong on purpose (correct is 'a')
+        ("q5", 4, {"choice": [
+            "src/api/users.py",
+            "src/api/serializers.py",
+        ]}),  # correct
     ]
     for qid, conf, choices in strategies:
         r1 = client.post(
@@ -41,10 +55,12 @@ def test_results_page_after_all_answered(client_and_db: tuple[TestClient, Path])
         assert r1.status_code == 200, f"confidence POST failed for {qid}"
         r2 = client.post(
             f"/session/{sid}/question/{qid}/submit",
-            data=choices,  # type: ignore[arg-type]
+            data=choices,
         )
         # Either next stage-1 (200) or redirect to results (303)
-        assert r2.status_code in (200, 303), f"submit failed for {qid}: {r2.status_code}"
+        assert r2.status_code in (200, 303), (
+            f"submit failed for {qid}: {r2.status_code}\n{r2.text[:300]}"
+        )
 
     r = client.get(f"/session/{sid}/results")
     assert r.status_code == 200
@@ -54,30 +70,87 @@ def test_results_page_after_all_answered(client_and_db: tuple[TestClient, Path])
     # DB invariants
     conn = sqlite3.connect(str(db_path))
     try:
+        # Session completed with all 5 questions
         row = conn.execute(
-            "SELECT completed_at, total_questions_shown FROM session WHERE session_id = ?",
+            "SELECT completed_at, total_questions_shown, overall_score "
+            "FROM session WHERE session_id = ?",
             (sid,),
         ).fetchone()
         assert row[0] is not None, "session should be completed"
         assert row[1] == 5, "5 questions shown"
-        ans_count = conn.execute(
-            "SELECT COUNT(*) FROM answer WHERE session_id = ?", (sid,),
-        ).fetchone()[0]
-        assert ans_count == 5
+        # Overall score should be > 0 since most answers are correct
+        assert row[2] > 0.5, f"overall_score should be > 0.5, got {row[2]}"
+
+        # All 5 answer rows present
+        ans_rows = conn.execute(
+            "SELECT question_id, correctness FROM answer WHERE session_id = ? "
+            "ORDER BY question_id",
+            (sid,),
+        ).fetchall()
+        assert len(ans_rows) == 5, f"expected 5 answer rows, got {len(ans_rows)}"
+        # q4 was wrong (correctness 0); q1/q2/q3/q5 were right (correctness 1)
+        ans_by_qid = dict(ans_rows)
+        assert ans_by_qid["q1"] == 1.0, f"q1 should be right, got {ans_by_qid['q1']}"
+        assert ans_by_qid["q3"] == 1.0, f"q3 should be right, got {ans_by_qid['q3']}"
+        assert ans_by_qid["q4"] == 0.0, f"q4 should be wrong, got {ans_by_qid['q4']}"
+        # q2 and q5 use jaccard scoring — full match should be 1.0
+        assert ans_by_qid["q2"] == 1.0, f"q2 should be 1.0, got {ans_by_qid['q2']}"
+        assert ans_by_qid["q5"] == 1.0, f"q5 should be 1.0, got {ans_by_qid['q5']}"
+
+        # 3 topic_session rows
         topic_count = conn.execute(
             "SELECT COUNT(*) FROM topic_session WHERE session_id = ?", (sid,),
         ).fetchone()[0]
-        assert topic_count == 3  # auth, billing, api
+        assert topic_count == 3
     finally:
         conn.close()
 
 
-def test_submit_blocked_without_confidence(client_and_db: tuple[TestClient, Path]) -> None:
+def test_submit_blocked_without_confidence(
+    client_and_db: tuple[TestClient, Path],
+) -> None:
     client, _ = client_and_db
     client.post("/session/start")
     # Try to submit q1 without committing confidence first
     r = client.post(
         "/session/fixture-small-01/question/q1/submit",
-        data=[("choice", "a")],  # type: ignore[arg-type]
+        data={"choice": ["a"]},
     )
     assert r.status_code == 409
+
+
+def test_submit_after_finalize_redirects_to_results(
+    client_and_db: tuple[TestClient, Path],
+) -> None:
+    """Posting an extra submit after the session finalizes should redirect to results, not crash."""
+    client, _ = client_and_db
+    client.post("/session/start")
+    sid = "fixture-small-01"
+    # Walk all 5 questions correctly to finalize
+    strategies = [
+        ("q1", 4, {"choice": ["b"]}),
+        ("q2", 4, {"choice": [
+            "src/auth/session.py",
+            "src/auth/middleware.py",
+            "src/api/users.py",
+        ]}),
+        ("q3", 4, {"choice": ["a"]}),
+        ("q4", 4, {"choice": ["a"]}),
+        ("q5", 4, {"choice": [
+            "src/api/users.py",
+            "src/api/serializers.py",
+        ]}),
+    ]
+    for qid, conf, choices in strategies:
+        client.post(f"/session/{sid}/question/{qid}/confidence",
+                    data={"confidence": str(conf)})
+        client.post(f"/session/{sid}/question/{qid}/submit", data=choices)
+    # Try one more submit; must redirect, not crash
+    # Reuse q5's confidence lock (already committed); just re-POST submit
+    r = client.post(
+        f"/session/{sid}/question/q5/submit",
+        data={"choice": ["src/api/users.py"]},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"] == f"/session/{sid}/results"

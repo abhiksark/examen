@@ -80,7 +80,14 @@ def _grade(question: dict, choices: list[str]) -> float:  # type: ignore[type-ar
 
 
 def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
-    """Compute aggregates from the answer table and write topic_session + session totals."""
+    """Compute aggregates from the answer table and write topic_session + session totals. Idempotent."""
+    # No-op if already finalized
+    row = conn.execute(
+        "SELECT completed_at FROM session WHERE session_id = ?",
+        (session_id,),
+    ).fetchone()
+    if row is None or row[0] is not None:
+        return
     # Overall aggregates from answer table
     overall = conn.execute(
         "SELECT AVG(score), AVG(miscalibration_delta), COUNT(*) "
@@ -123,7 +130,8 @@ def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None
             "INSERT INTO topic_session("
             "session_id, topic_id, questions_count, topic_score, "
             "topic_calibration, floor_difficulty, cluster_file_set_json) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            "VALUES(?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(session_id, topic_id) DO NOTHING",
             (
                 session_id, topic_id, qcount_t, t_score, t_calib,
                 floor_value, json.dumps(artifact_topic["files"]),
@@ -276,6 +284,18 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
 
     @app.post("/session/{session_id}/question/{question_id}/submit")
     async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
+        # Early exit if session is already finalized
+        conn_check = open_db(app.state.history_db_path)
+        try:
+            finished_row = conn_check.execute(
+                "SELECT completed_at FROM session WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if finished_row and finished_row[0]:
+                return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
+        finally:
+            conn_check.close()
+
         key = (session_id, question_id)
         if key not in confidence_locks:
             raise HTTPException(status_code=409, detail="confidence not committed")
