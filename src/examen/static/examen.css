@@ -1,0 +1,3 @@
+/* src/examen/static/examen.css */
+body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 1rem; }
+.examen-root { line-height: 1.5; }

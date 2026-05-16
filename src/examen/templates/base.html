@@ -1,0 +1,15 @@
+<!-- src/examen/templates/base.html -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Examen{% endblock %}</title>
+  <link rel="stylesheet" href="/static/examen.css">
+  <script src="/static/htmx.min.js"></script>
+</head>
+<body>
+  <main class="examen-root">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
