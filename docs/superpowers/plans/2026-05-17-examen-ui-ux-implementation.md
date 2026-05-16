@@ -100,7 +100,7 @@ Write to `src/examen/static/examen.css`:
 :root {
   --bg: #f7f4ee;
   --fg: #1f1d1a;
-  --muted: #8a847b;
+  --muted: #6a6660;
   --border: #ece6d6;
   --surface-2: #fcfaf3;
   --accent: #1f1d1a;

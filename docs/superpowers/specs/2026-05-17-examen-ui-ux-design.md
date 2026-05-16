@@ -40,7 +40,7 @@ Defined as CSS custom properties in `:root` (light) and overridden under `[data-
 |---|---|---|---|
 | `--bg` | `#f7f4ee` | `#15171c` | Page surface |
 | `--fg` | `#1f1d1a` | `#e6e8ec` | Body text |
-| `--muted` | `#8a847b` | `#7a8290` | Labels, secondary text |
+| `--muted` | `#6a6660` | `#7a8290` | Labels, secondary text |
 | `--border` | `#ece6d6` | `#262a33` | Rules, chip outlines |
 | `--surface-2` | `#fcfaf3` | `#1e2128` | Code blocks, chip backgrounds |
 | `--accent` | `#1f1d1a` | `#5fd0c1` | Active state, focus ring |
