@@ -123,3 +123,62 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   transition: color 180ms ease, background-color 180ms ease;
 }
 .theme-toggle:hover { color: var(--fg); background: var(--surface-2); }
+
+/* ------------------------------------------------------------------ */
+/* Chip (confidence)                                                   */
+/* ------------------------------------------------------------------ */
+.chip-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+}
+
+.chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  padding: var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.chip:hover:not(.chip--locked) { border-color: var(--muted); }
+
+.chip--on, .chip[aria-pressed="true"] {
+  background: var(--fg);
+  border-color: var(--fg);
+}
+.chip--on .chip__num, .chip--on .chip__word,
+.chip[aria-pressed="true"] .chip__num,
+.chip[aria-pressed="true"] .chip__word { color: var(--bg); }
+
+.chip--locked { cursor: default; opacity: 0.95; }
+
+.chip__input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chip__num {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--fg);
+  line-height: 1;
+}
+.chip__word {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.chip:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
