@@ -35,3 +35,60 @@ def test_init_empty_topics() -> None:
 def test_init_invalid_budget() -> None:
     with pytest.raises(ValueError, match="budget"):
         init_session_state(topic_ids=["a"], question_budget=0)
+
+
+from examen.adaptive.loop import on_correct
+
+
+def test_on_correct_baseline_escalates() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    state.topics["auth"].level = 2
+    on_correct(state, topic_id="auth")
+    assert state.topics["auth"].level == 3
+    assert state.topics["auth"].drilling is False
+
+
+def test_on_correct_baseline_caps_at_max() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    state.topics["auth"].level = 5
+    on_correct(state, topic_id="auth")
+    assert state.topics["auth"].level == 5  # capped
+
+
+def test_on_correct_during_drill_advances_level() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.level = 2
+    t.drilling = True
+    t.drill_budget = 2
+    t.drill_ceiling = 3
+    on_correct(state, topic_id="auth")
+    assert t.level == 3
+    # Recovered to ceiling -> exit drill
+    assert t.drilling is False
+
+
+def test_on_correct_during_drill_below_ceiling_stays_drilling() -> None:
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.level = 1
+    t.drilling = True
+    t.drill_budget = 2
+    t.drill_ceiling = 4
+    on_correct(state, topic_id="auth")
+    assert t.level == 2
+    assert t.drilling is True  # haven't recovered to ceiling yet
+
+
+def test_on_correct_during_drill_records_floor() -> None:
+    """Floor is the lowest level passed during drilling."""
+    state = init_session_state(topic_ids=["auth"], question_budget=10)
+    t = state.topics["auth"]
+    t.level = 1
+    t.drilling = True
+    t.drill_budget = 2
+    t.drill_ceiling = 3
+    t.floor_difficulty = 0
+    on_correct(state, topic_id="auth")
+    # Passed at level 1, so floor is now 1
+    assert t.floor_difficulty == 1
