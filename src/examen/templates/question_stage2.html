@@ -2,38 +2,55 @@
 {% extends "base.html" %}
 {% block title %}Q{{ qnum }} (answer) — {{ topic_label }}{% endblock %}
 {% block content %}
+<div class="progress-sliver">
+  <div class="progress-sliver__fill" style="width: {{ (qnum * 100 / qtotal)|round(1) }}%"></div>
+</div>
+
+{% include "_bead_row.html" %}
+
 <section class="question stage-2">
-  <header class="q-header">
-    <span>Q {{ qnum }} / {{ qtotal }}</span>
-    <span>Topic: {{ topic_label }}</span>
-    <span>Difficulty {{ question.difficulty }}</span>
-    <span>Confidence: {{ locked_confidence }} (locked)</span>
-  </header>
-  <div class="q-body">
-    <aside class="code-context">
-      {% for f in question.context.files %}
-      <div class="code-file">
-        <h3>{{ f.path }}:{{ f.lines }}</h3>
-      </div>
-      {% endfor %}
-    </aside>
-    <form
-      hx-post="/session/{{ session_id }}/question/{{ question.id }}/submit"
-      hx-target="body" hx-swap="outerHTML">
-      <p class="prompt">{{ question.prompt }}</p>
-      {% if question.type == "mc" %}
-        {% for opt in question.answer.options %}
-        <label><input type="radio" name="choice" value="{{ opt.id }}" required>
-            {{ opt.text }}</label><br>
-        {% endfor %}
-      {% elif question.type == "blast_radius" %}
-        {% for cand in question.answer.candidates %}
-        <label><input type="checkbox" name="choice" value="{{ cand }}">
-            {{ cand }}</label><br>
-        {% endfor %}
-      {% endif %}
-      <button type="submit">Submit</button>
-    </form>
+  <p class="question__prompt">{{ question.prompt }}</p>
+
+  {% for block in code_blocks %}
+    {% with block=block %}{% include "_code_block.html" %}{% endwith %}
+  {% endfor %}
+
+  <div class="locked-chip-row">
+    <div class="chip-row" style="grid-template-columns: 120px;">
+      {% with chip_number=locked_confidence,
+              chip_label=chip_labels[locked_confidence-1],
+              chip_field_name="confidence-display",
+              checked=True,
+              locked=True %}
+        {% include "_chip.html" %}
+      {% endwith %}
+    </div>
+    <span class="locked-chip-row__msg">locked at {{ locked_confidence }} · {{ chip_labels[locked_confidence-1] }}</span>
   </div>
+
+  <form hx-post="/session/{{ session_id }}/question/{{ question.id }}/submit"
+        hx-target="body" hx-swap="outerHTML transition:true"
+        class="question__form">
+    {% if question.type == "mc" %}
+      <div class="answer-options" role="radiogroup">
+        {% for opt in question.answer.options %}
+          <label class="answer-option">
+            <input type="radio" name="choice" value="{{ opt.id }}" required>
+            <span>{{ opt.text }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    {% elif question.type == "blast_radius" %}
+      <div class="answer-options">
+        {% for cand in question.answer.candidates %}
+          <label class="answer-option">
+            <input type="checkbox" name="choice" value="{{ cand }}">
+            <span>{{ cand }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <button type="submit">Submit</button>
+  </form>
 </section>
 {% endblock %}

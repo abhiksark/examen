@@ -454,6 +454,7 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
         qtotal: int,
         topic_label: str,
     ):
+        state = _SESSION_STATES[session_id]
         return templates.TemplateResponse(
             request=request,
             name="question_stage2.html",
@@ -461,6 +462,12 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
                 "question": question, "session_id": session_id,
                 "qnum": qnum, "qtotal": qtotal, "topic_label": topic_label,
                 "locked_confidence": confidence_locks[(session_id, question["id"])],
+                "code_blocks": _build_code_blocks(
+                    Path(app.state.artifact["repo"]["root"]),
+                    question.get("context", {}).get("files", []),
+                ),
+                "chip_labels": CHIP_LABELS,
+                "beads": _build_beads(state, qnum),
             },
         )
 

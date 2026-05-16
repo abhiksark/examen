@@ -31,7 +31,9 @@ def test_post_confidence_returns_stage2_with_options(client: TestClient) -> None
     html = r.text
     # Stage-2 must reveal MC options
     assert "Raises TokenExpiredError" in html
-    assert "Confidence: 4 (locked)" in html
+    # New copy: locked-chip-row with "locked at N · <label>" microcopy
+    assert "locked at 4" in html
+    assert "pretty sure" in html
 
 
 def test_stage2_blocked_without_prior_confidence(client: TestClient) -> None:

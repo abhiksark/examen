@@ -106,3 +106,27 @@ def test_stage1_code_block_degrades_when_file_missing(client: TestClient) -> Non
     # Either we have the file (skip) or we get the degradation note.
     if "(file not available" in r.text:
         assert "src/" in r.text  # the path is mentioned in the note
+
+
+def test_stage2_has_locked_chip(client: TestClient) -> None:
+    # Walk: start, get session_id, post confidence=3
+    r1 = client.post("/session/start")
+    import re as _re
+    m = _re.search(r"hx-post=\"(/session/[^\"]+/confidence)\"", r1.text)
+    assert m, "confidence form hx-post not found"
+    confidence_url = m.group(1)
+    r2 = client.post(confidence_url, data={"confidence": "3"})
+    assert r2.status_code == 200
+    # Stage 2 must show exactly one chip with aria-pressed="true"
+    assert r2.text.count('aria-pressed="true"') == 1
+    # And it must be the value the user picked
+    assert "could be wrong" in r2.text.lower()
+
+
+def test_stage2_has_answer_options(client: TestClient) -> None:
+    r1 = client.post("/session/start")
+    import re as _re
+    m = _re.search(r"hx-post=\"(/session/[^\"]+/confidence)\"", r1.text)
+    r2 = client.post(m.group(1), data={"confidence": "3"})
+    # The fixture's q1 is type=mc, so radios with name="choice"
+    assert 'name="choice"' in r2.text

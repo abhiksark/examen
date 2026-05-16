@@ -441,3 +441,28 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   margin-bottom: var(--space-4);
 }
 .locked-chip-row__msg { font-size: 12px; color: var(--muted); }
+
+/* ------------------------------------------------------------------ */
+/* Answer options                                                      */
+/* ------------------------------------------------------------------ */
+.answer-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+}
+
+.answer-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: border-color 180ms ease;
+}
+.answer-option:hover { border-color: var(--muted); }
+.answer-option input { margin-top: 2px; }
+.answer-option span { line-height: 1.4; }
