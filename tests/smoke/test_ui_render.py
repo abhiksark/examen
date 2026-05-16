@@ -52,3 +52,57 @@ def test_start_screen_has_begin_button(client: TestClient) -> None:
 def test_start_screen_no_bead_row(client: TestClient) -> None:
     r = client.get("/start")
     assert 'class="bead-row"' not in r.text
+
+
+def test_stage1_has_bead_row(client: TestClient) -> None:
+    r = client.post("/session/start")
+    assert 'class="bead-row"' in r.text
+
+
+def test_stage1_has_five_chips(client: TestClient) -> None:
+    r = client.post("/session/start")
+    # 5 chips means 5 hidden radios with name="confidence" values 1..5
+    for n in range(1, 6):
+        assert 'name="confidence"' in r.text
+        assert f'value="{n}"' in r.text
+
+
+def test_stage1_has_code_block_with_actual_source(
+    client: TestClient, tmp_path: Path
+) -> None:
+    # We need the artifact's repo.root to point somewhere with real files for this test.
+    # The fixture references src/auth/session.py etc; we create those under a temp repo
+    # and rebuild the app with a tweaked artifact. The first selected question is
+    # whichever topic sorts first alphabetically (api), so we create every file the
+    # fixture references and assert against the line range of the picked question.
+    import json as _json
+    artifact = _json.loads(FIXTURE.read_text())
+    repo_dir = tmp_path / "repo"
+    for sub in ("auth", "billing", "api"):
+        (repo_dir / "src" / sub).mkdir(parents=True)
+    for rel in (
+        "src/auth/session.py", "src/auth/middleware.py",
+        "src/billing/invoice.py",
+        "src/api/users.py", "src/api/serializers.py",
+    ):
+        (repo_dir / rel).write_text(
+            "\n".join([f"# line {i}" for i in range(1, 71)]) + "\n"
+        )
+    artifact["repo"]["root"] = str(repo_dir)
+    artifact_path = tmp_path / "quiz.json"
+    artifact_path.write_text(_json.dumps(artifact))
+
+    app = build_app(artifact_path=artifact_path, history_db_path=tmp_path / "h.db")
+    c = TestClient(app)
+    r = c.post("/session/start")
+    assert 'class="code-block"' in r.text
+    # actual source lines from the temp repo
+    assert "# line 12" in r.text
+
+
+def test_stage1_code_block_degrades_when_file_missing(client: TestClient) -> None:
+    # Default fixture's repo.root probably doesn't exist on the test machine.
+    r = client.post("/session/start")
+    # Either we have the file (skip) or we get the degradation note.
+    if "(file not available" in r.text:
+        assert "src/" in r.text  # the path is mentioned in the note

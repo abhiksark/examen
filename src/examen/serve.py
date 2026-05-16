@@ -48,6 +48,8 @@ from examen.store.topic import resolve_topic
 _SESSION_STATES: dict[str, SessionState] = {}
 _SESSION_POOLS: dict[str, QuestionPool] = {}
 
+CHIP_LABELS = ["no idea", "guessing", "could be wrong", "pretty sure", "certain"]
+
 
 def _question_pool_from_artifact(artifact: dict) -> QuestionPool:  # type: ignore[type-arg]
     drill_map: dict[str, list] = {t["id"]: [] for t in artifact["topics"]}  # type: ignore[type-arg]
@@ -191,6 +193,42 @@ def _highlight_python(src: str) -> str:
         if not part.startswith("<"):
             parts[i] = _PY_KEYWORD_RE.sub(r"<b>\1</b>", part)
     return "".join(parts)
+
+
+def _build_code_blocks(repo_root: Path, files: list[dict]) -> list[dict]:  # type: ignore[type-arg]
+    out: list[dict] = []  # type: ignore[type-arg]
+    for f in files:
+        raw = _load_code_context(repo_root, f)
+        # Use the lowest start line if parseable, else fall back to 1.
+        ranges = _parse_lines_spec(f.get("lines", ""))
+        start = ranges[0][0] if ranges else 1
+        lines_label = f.get("lines", "")
+        filename = f"{f['path']}:{lines_label}" if lines_label else f["path"]
+        # If raw came back as a degradation note (starts with '(') just html-escape it.
+        if raw.startswith("("):
+            highlighted = html.escape(raw)
+        else:
+            highlighted = _highlight_python(raw) if f["path"].endswith(".py") else html.escape(raw)
+        out.append({
+            "filename": filename,
+            "lineno_start": start,
+            "highlighted_html": highlighted,
+        })
+    return out
+
+
+def _build_beads(state: SessionState, qnum: int) -> list[dict]:  # type: ignore[type-arg]
+    total = max(qnum, state.questions_answered + state.budget_remaining)
+    out: list[dict] = []  # type: ignore[type-arg]
+    for i in range(1, total + 1):
+        if i < qnum:
+            st = "past"
+        elif i == qnum:
+            st = "current"
+        else:
+            st = "future"
+        out.append({"state": st, "kind": "baseline"})
+    return out
 
 
 def _topic_verdict(*, score: float, calibration: float, floor: int) -> str:
@@ -394,6 +432,12 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
                 "session_id": session_id,
                 "topic_label": topic_label,
                 "qnum": 1, "qtotal": question_budget,
+                "code_blocks": _build_code_blocks(
+                    Path(app.state.artifact["repo"]["root"]),
+                    question.get("context", {}).get("files", []),
+                ),
+                "chip_labels": CHIP_LABELS,
+                "beads": _build_beads(state, 1),
             },
         )
 
@@ -538,13 +582,20 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
             state.topics[next_q["topic_id"]].questions_asked += 1
             topic_label = next(t["label"] for t in artifact["topics"]
                                if t["id"] == next_q["topic_id"])
+            next_qnum = state.questions_answered + 1
             return templates.TemplateResponse(
                 request=request, name="question_stage1.html",
                 context={
                     "question": next_q, "session_id": session_id,
                     "topic_label": topic_label,
-                    "qnum": state.questions_answered + 1,
+                    "qnum": next_qnum,
                     "qtotal": len(artifact["questions"]),
+                    "code_blocks": _build_code_blocks(
+                        Path(app.state.artifact["repo"]["root"]),
+                        next_q.get("context", {}).get("files", []),
+                    ),
+                    "chip_labels": CHIP_LABELS,
+                    "beads": _build_beads(state, next_qnum),
                 },
             )
         finally:

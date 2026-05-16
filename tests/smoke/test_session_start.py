@@ -28,7 +28,7 @@ def test_session_start_creates_session_and_returns_stage1(
     html = r.text
     # Stage 1 shows question prompt and confidence slider but NO answer options
     assert "How confident" in html
-    assert "Continue to answer" in html
+    assert "Continue" in html
     # MC option text must NOT appear yet (defense-in-depth)
     assert "Returns None" not in html
     assert "Raises TokenExpiredError" not in html

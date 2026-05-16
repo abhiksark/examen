@@ -414,3 +414,30 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .start__counts { color: var(--muted); margin-bottom: var(--space-6); }
 .start__form { margin-bottom: var(--space-4); }
 .start__note { font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
+
+/* ------------------------------------------------------------------ */
+/* Question                                                            */
+/* ------------------------------------------------------------------ */
+.question__prompt {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 0 0 var(--space-4);
+  color: var(--fg);
+}
+
+.chip-fieldset { border: none; padding: 0; margin: var(--space-6) 0 var(--space-3); }
+.chip-fieldset__legend {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: var(--space-2);
+}
+
+.locked-chip-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.locked-chip-row__msg { font-size: 12px; color: var(--muted); }
