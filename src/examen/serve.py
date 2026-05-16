@@ -78,6 +78,36 @@ def _grade(question: dict, choices: list[str]) -> float:  # type: ignore[type-ar
     return 0.0
 
 
+def _parse_lines_spec(spec: str) -> list[tuple[int, int]]:
+    """Parse a lines spec like '38', '38-48', '38,55-60'.
+
+    Returns a list of (start, end) inclusive ranges (1-indexed).
+    Returns [] if the spec is unparseable; callers treat empty as
+    'show the whole file with a note'.
+    """
+    if not spec or not spec.strip():
+        return []
+    out: list[tuple[int, int]] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            try:
+                lo, hi = int(lo_s.strip()), int(hi_s.strip())
+            except ValueError:
+                return []
+            out.append((lo, hi))
+        else:
+            try:
+                n = int(part)
+            except ValueError:
+                return []
+            out.append((n, n))
+    return out
+
+
 def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
     """Compute aggregates from the answer table and write topic_session + session totals.
 
