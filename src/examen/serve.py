@@ -193,6 +193,26 @@ def _highlight_python(src: str) -> str:
     return "".join(parts)
 
 
+def _topic_verdict(*, score: float, calibration: float, floor: int) -> str:
+    """One-line verdict for a topic on the results screen.
+
+    First match wins. Drives the topic-card microcopy. The phrasing is
+    deliberately verbatim and slightly opinionated — this is the moment the
+    tool earns its name.
+    """
+    if score >= 0.8 and abs(calibration) <= 0.1:
+        return "You knew it, and you knew you knew it. Solid."
+    if score >= 0.6 and calibration <= -0.2:
+        return "Got most right, but more confident than warranted."
+    if score < 0.5 and calibration <= -0.2:
+        return "You were confidently wrong here. Worth re-reading the recent diff."
+    if score < 0.5 and calibration >= 0.0:
+        return "Calibrated — you said you weren't sure, and you weren't."
+    if score >= 0.6 and calibration >= 0.1:
+        return "Got it right, mostly when you committed. Some hesitation."
+    return "Mixed signal. Worth a second pass when you have time."
+
+
 def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
     """Compute aggregates from the answer table and write topic_session + session totals.
 
