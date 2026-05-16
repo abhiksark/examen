@@ -395,3 +395,22 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   line-height: 1.4;
 }
 .topic-card--warn .topic-card__verdict { color: var(--warn); }
+
+/* ------------------------------------------------------------------ */
+/* Start screen                                                        */
+/* ------------------------------------------------------------------ */
+.start__lede { font-size: 15px; color: var(--muted); margin: var(--space-2) 0 var(--space-6); }
+.start__meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-bottom: var(--space-6); }
+
+.start__topics {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 var(--space-6);
+}
+.start__topics dt { font-weight: 500; color: var(--fg); }
+.start__topics dd { color: var(--muted); margin: 0; }
+
+.start__counts { color: var(--muted); margin-bottom: var(--space-6); }
+.start__form { margin-bottom: var(--space-4); }
+.start__note { font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }

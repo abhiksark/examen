@@ -38,5 +38,5 @@ def test_start_screen_renders_metadata(client: TestClient) -> None:
 
 def test_start_screen_has_start_button(client: TestClient) -> None:
     r = client.get("/start")
-    assert "Start quiz" in r.text
+    assert "Begin" in r.text
     assert 'hx-post="/session/start"' in r.text

@@ -34,3 +34,21 @@ def test_theme_bootstrap_in_head_before_stylesheet(client: TestClient) -> None:
 def test_theme_toggle_present_in_header(client: TestClient) -> None:
     r = client.get("/start")
     assert 'class="theme-toggle"' in r.text
+
+
+def test_start_screen_has_eight_minutes_line(client: TestClient) -> None:
+    r = client.get("/start")
+    assert "minutes" in r.text
+    assert "Confidence locked" in r.text
+
+
+def test_start_screen_has_begin_button(client: TestClient) -> None:
+    r = client.get("/start")
+    # The verbatim button label is "Begin"
+    assert "Begin" in r.text
+    assert 'hx-post="/session/start"' in r.text
+
+
+def test_start_screen_no_bead_row(client: TestClient) -> None:
+    r = client.get("/start")
+    assert 'class="bead-row"' not in r.text

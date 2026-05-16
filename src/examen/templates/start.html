@@ -2,23 +2,33 @@
 {% extends "base.html" %}
 {% block title %}Examen — {{ artifact.quiz_id }}{% endblock %}
 {% block content %}
-<section class="start-screen">
+<section class="start">
   <h1>Examen</h1>
-  <dl class="quiz-meta">
-    <dt>Quiz</dt><dd>{{ artifact.quiz_id }}</dd>
-    <dt>Repo</dt><dd>{{ artifact.repo.root }} @ {{ artifact.repo.commit[:7] }}
-        ({{ artifact.repo.branch or "detached" }}{% if artifact.repo.dirty %}, dirty{% endif %})</dd>
-    <dt>Mode</dt><dd>{{ artifact.mode.kind }}</dd>
-    <dt>Topics</dt>
-    <dd>
-      <ul>
-        {% for t in artifact.topics %}<li>{{ t.label }}</li>{% endfor %}
-      </ul>
-    </dd>
-    <dt>Questions</dt><dd>{{ artifact.questions | length }} baseline, drills on miss</dd>
+  <p class="start__lede">A self-examination for code you just shipped.</p>
+
+  <p class="start__meta">
+    {{ artifact.quiz_id }}
+    &nbsp;·&nbsp; {{ artifact.repo.root }} @ {{ artifact.repo.commit[:7] }}
+    {% if artifact.repo.branch %}({{ artifact.repo.branch }}{% if artifact.repo.dirty %}, dirty{% endif %}){% endif %}
+    &nbsp;·&nbsp; {{ artifact.mode.kind }} mode
+  </p>
+
+  <h2>Topics</h2>
+  <dl class="start__topics">
+    {% for t in artifact.topics %}
+      <dt>{{ t.label }}</dt>
+      <dd>{{ (t.files|length) if t.files is defined else "" }}{% if t.files is defined %} file{{ "s" if (t.files|length) != 1 }}{% endif %}</dd>
+    {% endfor %}
   </dl>
-  <button hx-post="/session/start" hx-target="body" hx-swap="outerHTML">
-    Start quiz
-  </button>
+
+  <p class="start__counts">
+    {{ artifact.questions | length }} questions · drills on miss · ~{{ ((artifact.questions|length) * 50 // 60) or 1 }} minutes
+  </p>
+
+  <form hx-post="/session/start" hx-target="body" hx-swap="outerHTML" class="start__form">
+    <button type="submit">Begin</button>
+  </form>
+
+  <p class="start__note">Confidence locked before each answer.</p>
 </section>
 {% endblock %}
