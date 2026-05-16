@@ -1,13 +1,20 @@
-<!-- src/examen/templates/base.html -->
+{# src/examen/templates/base.html #}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Examen{% endblock %}</title>
+  <script src="/static/theme-bootstrap.js"></script>
   <link rel="stylesheet" href="/static/examen.css">
-  <script src="/static/htmx.min.js"></script>
+  <script src="/static/htmx.min.js" defer></script>
 </head>
 <body>
+  <header class="page-header">
+    {% block header_left %}{% endblock %}
+    <div class="page-header__spacer"></div>
+    {% include "_theme_toggle.html" %}
+  </header>
   <main class="examen-root">
     {% block content %}{% endblock %}
   </main>

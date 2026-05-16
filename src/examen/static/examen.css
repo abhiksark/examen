@@ -98,3 +98,28 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 
 /* Components added in later phases. */
+
+/* ------------------------------------------------------------------ */
+/* Page header                                                         */
+/* ------------------------------------------------------------------ */
+.page-header {
+  display: flex;
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  max-width: 760px;
+  margin: 0 auto;
+  gap: var(--space-3);
+}
+.page-header__spacer { flex: 1; }
+
+.theme-toggle {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  padding: var(--space-1) var(--space-2);
+  font-size: 16px;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+.theme-toggle:hover { color: var(--fg); background: var(--surface-2); }
