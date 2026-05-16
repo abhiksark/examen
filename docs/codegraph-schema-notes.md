@@ -106,7 +106,15 @@ opening the 0-byte `codegraph.db` silently returns empty sets. The tests use a
 hand-crafted stub that matches the **expected** (stub) schema and all 5 pass.
 
 Reconciling `client.py` to use `graph.db` with BFS traversal is a **Phase 9
-polish** concern. The verifier (`verify.py`) degrades gracefully (returns
-`ok=True, note="blast_radius matches graph"`) when `get_impact_radius` returns
-`set()`, so the runner will not crash in production — it will just not detect
-drift until Phase 9 wires up the real query.
+polish** concern.
+
+**Important caveat about current verifier behavior:** with the codegraph
+returning an empty set for every symbol, the verifier (`verify.py`) returns
+`ok=False, note="drift: baked=[...] current=[]"` for every `blast_radius`
+question with a non-empty `correct_set` — because `set() != baked`. This is
+not a verifier bug; it is the verifier doing its job against an under-powered
+client. The Phase 6 runner must therefore treat
+`VerificationResult.ok is False AND note.endswith("current=[]")` as
+"codegraph not yet reconciled" (serve the baked answer, suppress the drift
+warning) rather than "answer key is wrong." Once Phase 9 wires up BFS over
+`edges`, this special case can be removed.
