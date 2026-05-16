@@ -247,3 +247,32 @@ def test_select_raises_when_exhausted() -> None:
     pool = QuestionPool(baseline=[_q("q1", "a", 2)], drill_by_topic={"a": []})
     with pytest.raises(NoMoreQuestionsError):
         select_next_question(state, pool)
+
+
+from examen.adaptive.loop import is_session_complete
+
+
+def test_complete_when_budget_zero() -> None:
+    state = init_session_state(topic_ids=["a"], question_budget=1)
+    state.budget_remaining = 0
+    assert is_session_complete(state) is True
+
+
+def test_complete_when_all_floors_found() -> None:
+    state = init_session_state(topic_ids=["a", "b"], question_budget=10)
+    state.topics["a"].floor_difficulty = 2
+    state.topics["b"].floor_difficulty = 3
+    assert is_session_complete(state) is True
+
+
+def test_not_complete_when_budget_and_no_floor() -> None:
+    state = init_session_state(topic_ids=["a"], question_budget=10)
+    assert is_session_complete(state) is False
+
+
+def test_not_complete_when_still_drilling() -> None:
+    state = init_session_state(topic_ids=["a", "b"], question_budget=10)
+    state.topics["a"].floor_difficulty = 2
+    state.topics["b"].drilling = True
+    state.topics["b"].drill_budget = 1
+    assert is_session_complete(state) is False
