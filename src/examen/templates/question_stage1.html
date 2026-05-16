@@ -1,0 +1,36 @@
+{# src/examen/templates/question_stage1.html #}
+{% extends "base.html" %}
+{% block title %}Q{{ qnum }} — {{ topic_label }}{% endblock %}
+{% block content %}
+<section class="question stage-1">
+  <header class="q-header">
+    <span>Q {{ qnum }} / {{ qtotal }}</span>
+    <span>Topic: {{ topic_label }}</span>
+    <span>Difficulty {{ question.difficulty }}</span>
+  </header>
+  <div class="q-body">
+    <aside class="code-context">
+      {% for f in question.context.files %}
+      <div class="code-file">
+        <h3>{{ f.path }}:{{ f.lines }}</h3>
+        <pre><code>(code shown in browser; loaded from repo)</code></pre>
+      </div>
+      {% endfor %}
+    </aside>
+    <div class="prompt-and-confidence">
+      <p class="prompt">{{ question.prompt }}</p>
+      <form
+        hx-post="/session/{{ session_id }}/question/{{ question.id }}/confidence"
+        hx-target="body" hx-swap="outerHTML">
+        <fieldset>
+          <legend>How confident are you? (1 = not at all, 5 = very sure)</legend>
+          {% for n in range(1, 6) %}
+          <label><input type="radio" name="confidence" value="{{ n }}" required> {{ n }}</label>
+          {% endfor %}
+        </fieldset>
+        <button type="submit">Continue to answer</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
