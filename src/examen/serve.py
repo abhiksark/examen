@@ -108,6 +108,49 @@ def _parse_lines_spec(spec: str) -> list[tuple[int, int]]:
     return out
 
 
+def _load_code_context(repo_root: Path, file_ref: dict) -> str:  # type: ignore[type-arg]
+    """Load and slice file contents per the artifact's file ref.
+
+    file_ref is {"path": str, "lines": str}. Failures degrade to a parenthesized
+    note rather than raising; the runner should never 500 because the user moved
+    the runner to a different machine than where the artifact was generated.
+    """
+    rel: str = file_ref["path"]
+    spec: str = file_ref.get("lines", "")
+
+    try:
+        candidate = (repo_root / rel).resolve()
+        repo_resolved = repo_root.resolve()
+        candidate.relative_to(repo_resolved)
+    except (ValueError, OSError):
+        return "(invalid path)"
+
+    if not candidate.is_file():
+        return f"(file not available at {rel})"
+
+    text = candidate.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+
+    ranges = _parse_lines_spec(spec)
+    if not ranges:
+        return text.rstrip("\n") + f"\n\n(unparseable line spec: {spec})"
+
+    chunks: list[str] = []
+    truncated = False
+    for lo, hi in ranges:
+        clipped_hi = min(hi, len(lines))
+        if clipped_hi < hi:
+            truncated = True
+        if lo < 1 or lo > len(lines):
+            continue
+        chunks.append("\n".join(lines[lo - 1 : clipped_hi]))
+
+    result = "\n".join(chunks) if chunks else ""
+    if truncated:
+        result += "\n(truncated)"
+    return result
+
+
 def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
     """Compute aggregates from the answer table and write topic_session + session totals.
 
