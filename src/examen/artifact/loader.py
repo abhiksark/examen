@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 
@@ -22,34 +22,38 @@ class SchemaVersionError(ArtifactLoadError):
 
 
 def _load_schema() -> dict[str, Any]:
-    schema_text = resources.files("examen.artifact").joinpath("schema.json").read_text()
-    return json.loads(schema_text)
+    schema_text = resources.files("examen.artifact").joinpath("schema.json").read_text(encoding="utf-8")
+    return cast(dict[str, Any], json.loads(schema_text))
 
 
 def _check_topic_cross_refs(data: dict[str, Any]) -> None:
-    """Verify question.topic_id and drill_questions keys reference known topics."""
-    known_topic_ids = {t["id"] for t in data.get("topics", [])}
-    for q in data.get("questions", []):
-        if q.get("topic_id") not in known_topic_ids:
+    """Verify question.topic_id and drill_questions keys reference known topics.
+
+    Precondition: data has already passed jsonschema validation, so
+    'topics', 'questions', and 'drill_questions' are guaranteed present.
+    """
+    known_topic_ids = {t["id"] for t in data["topics"]}
+    for q in data["questions"]:
+        if q["topic_id"] not in known_topic_ids:
             raise ArtifactLoadError(
-                f"question {q.get('id')!r} references unknown topic_id "
-                f"{q.get('topic_id')!r}; known topics: {sorted(known_topic_ids)}"
+                f"question {q['id']!r} references unknown topic_id "
+                f"{q['topic_id']!r}; known topics: {sorted(known_topic_ids)}"
             )
-    for drill_topic_id, qs in (data.get("drill_questions") or {}).items():
+    for drill_topic_id, qs in data["drill_questions"].items():
         if drill_topic_id not in known_topic_ids:
             raise ArtifactLoadError(
                 f"drill_questions bucket {drill_topic_id!r} references unknown "
                 f"topic_id; known topics: {sorted(known_topic_ids)}"
             )
         for q in qs:
-            if q.get("topic_id") not in known_topic_ids:
+            if q["topic_id"] not in known_topic_ids:
                 raise ArtifactLoadError(
-                    f"drill question {q.get('id')!r} references unknown topic_id "
-                    f"{q.get('topic_id')!r}"
+                    f"drill question {q['id']!r} references unknown topic_id "
+                    f"{q['topic_id']!r}"
                 )
 
 
-def load_artifact(path: Path) -> dict[str, Any]:
+def load_artifact(path: Path | str) -> dict[str, Any]:
     """Load and validate a quiz artifact from disk.
 
     Raises:
@@ -58,12 +62,13 @@ def load_artifact(path: Path) -> dict[str, Any]:
             match any topics[].id).
         SchemaVersionError: schema_version is unsupported.
     """
-    if not path.exists():
-        raise ArtifactLoadError(f"Artifact file not found: {path}")
+    path = Path(path)  # accept str or Path; normalize to Path
+    if not path.is_file():
+        raise ArtifactLoadError(f"Artifact file not found or is not a regular file: {path}")
 
     try:
         raw = path.read_text(encoding="utf-8")
-        data = json.loads(raw)
+        data = cast(dict[str, Any], json.loads(raw))
     except json.JSONDecodeError as e:
         raise ArtifactLoadError(f"Failed to parse JSON at {path}: {e}") from e
 
