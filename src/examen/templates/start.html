@@ -1,0 +1,24 @@
+{# src/examen/templates/start.html #}
+{% extends "base.html" %}
+{% block title %}Examen — {{ artifact.quiz_id }}{% endblock %}
+{% block content %}
+<section class="start-screen">
+  <h1>Examen</h1>
+  <dl class="quiz-meta">
+    <dt>Quiz</dt><dd>{{ artifact.quiz_id }}</dd>
+    <dt>Repo</dt><dd>{{ artifact.repo.root }} @ {{ artifact.repo.commit[:7] }}
+        ({{ artifact.repo.branch or "detached" }}{% if artifact.repo.dirty %}, dirty{% endif %})</dd>
+    <dt>Mode</dt><dd>{{ artifact.mode.kind }}</dd>
+    <dt>Topics</dt>
+    <dd>
+      <ul>
+        {% for t in artifact.topics %}<li>{{ t.label }}</li>{% endfor %}
+      </ul>
+    </dd>
+    <dt>Questions</dt><dd>{{ artifact.questions | length }} baseline, drills on miss</dd>
+  </dl>
+  <button hx-post="/session/start" hx-target="body" hx-swap="outerHTML">
+    Start quiz
+  </button>
+</section>
+{% endblock %}
