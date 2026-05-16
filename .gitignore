@@ -18,6 +18,9 @@ venv/
 # Codegraph artifacts
 .code-review-graph/
 
+# Brainstorming mockups
+.superpowers/
+
 # IDE
 .vscode/
 .idea/
