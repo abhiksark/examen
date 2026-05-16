@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Virtual envs
+.venv/
+venv/
+
+# Examen runtime state
+.examen/
+~/.examen/
+
+# Codegraph artifacts
+.code-review-graph/
+
+# IDE
+.vscode/
+.idea/
+*.swp
