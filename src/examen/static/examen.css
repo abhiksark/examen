@@ -233,3 +233,48 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   background: var(--accent);
   transition: width 180ms ease;
 }
+
+/* ------------------------------------------------------------------ */
+/* Code block                                                          */
+/* ------------------------------------------------------------------ */
+.code-block {
+  margin: var(--space-4) 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.code-block__filename {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  letter-spacing: 0.04em;
+}
+
+.code-block__body {
+  margin: 0;
+  padding: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--fg);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.code-block__ln {
+  display: inline-block;
+  width: 2.5em;
+  padding-right: var(--space-2);
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.code-block__src .cm { color: var(--muted); }
+.code-block__src .str { font-style: italic; }
+.code-block__src b { font-weight: 600; }
