@@ -14,7 +14,6 @@ venv/
 
 # Examen runtime state
 .examen/
-~/.examen/
 
 # Codegraph artifacts
 .code-review-graph/
