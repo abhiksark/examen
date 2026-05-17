@@ -53,4 +53,18 @@
     <button type="submit">Submit</button>
   </form>
 </section>
+<script>
+  (function () {
+    var form = document.querySelector("form.question__form");
+    if (!form) return;
+    form.addEventListener("htmx:beforeRequest", function () {
+      var checked = form.querySelectorAll('input[name="choice"]:checked');
+      if (!checked.length) return;
+      checked.forEach(function (inp) {
+        var lbl = inp.closest(".answer-option");
+        if (lbl) lbl.classList.add("flash--good");
+      });
+    });
+  })();
+</script>
 {% endblock %}

@@ -467,6 +467,9 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .answer-option input { margin-top: 2px; }
 .answer-option span { line-height: 1.4; }
 
+.answer-option.flash--good { border-color: var(--good); }
+.answer-option.flash--warn { border-color: var(--warn); }
+
 /* ------------------------------------------------------------------ */
 /* Results screen                                                      */
 /* ------------------------------------------------------------------ */
