@@ -1,5 +1,12 @@
 # Changelog
 
+## Launched on Product Hunt
+
+- Examen launched publicly on Product Hunt on YYYY-MM-DD.
+  See `docs/superpowers/specs/2026-05-17-product-hunt-launch-design.md`
+  for the launch plan and `docs/superpowers/retros/<date>-ph-launch-retro.md`
+  for the post-mortem (once filled in).
+
 ## [0.2.0] — 2026-05-17
 
 ### Changed
