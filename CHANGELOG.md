@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0] — 2026-05-17
+
+### Changed
+- Runner UI rewritten: light + dark themes, labeled confidence chips,
+  stacked code-then-confidence layout, fade-through stage transitions,
+  bead-row progress, two-channel heatmap on results.
+- Code context is now actually loaded from the repo and rendered with
+  light syntax highlighting (Python only).
+- Keyboard shortcuts: 1-5 selects confidence chip, Enter advances.
+
+### Added
+- `_load_code_context`, `_highlight_python`, `_topic_verdict`,
+  `_heatmap_grid` helpers in `serve.py`.
+- `theme-bootstrap.js` (no-FOUC theme hydration), `keyboard.js`.
+- Component partials: `_chip.html`, `_bead_row.html`, `_code_block.html`,
+  `_heatmap.html`, `_topic_card.html`, `_theme_toggle.html`.
+
+### Internal
+- 41 new test functions across `tests/unit/` (code context, syntax,
+  verdict, heatmap binning) and `tests/smoke/` (per-screen HTML
+  contracts).
+
 ## [0.1.0] — 2026-05-17
 
 Initial release.
