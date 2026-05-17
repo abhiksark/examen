@@ -48,7 +48,16 @@ def main() -> None:
     help="Path to the longitudinal history SQLite db.",
 )
 @click.option("--no-browser", is_flag=True, help="Do not auto-open the browser.")
-def serve(artifact: Path, port: int, history_db: Path, no_browser: bool) -> None:
+@click.option(
+    "--ephemeral",
+    is_flag=True,
+    default=False,
+    help=(
+        "Use an in-memory SQLite database; do not persist across restarts. "
+        "Intended for hosted demos."
+    ),
+)
+def serve(artifact: Path, port: int, history_db: Path, no_browser: bool, ephemeral: bool) -> None:
     """Open the quiz UI in a browser for ARTIFACT (a quiz JSON file)."""
     chosen_port = _pick_port(port)
     if chosen_port != port:
@@ -61,7 +70,11 @@ def serve(artifact: Path, port: int, history_db: Path, no_browser: bool) -> None
         with contextlib.suppress(webbrowser.Error):
             webbrowser.open(url)
 
-    app = build_app(artifact_path=artifact, history_db_path=history_db)
+    app = build_app(
+        artifact_path=artifact,
+        history_db_path=None if ephemeral else history_db,
+        ephemeral=ephemeral,
+    )
     uvicorn.run(app, host="127.0.0.1", port=chosen_port, log_level="info")
 
 

@@ -33,7 +33,7 @@ from examen.adaptive.scoring import (
 )
 from examen.artifact.loader import load_artifact
 from examen.store.repo import upsert_repo
-from examen.store.schema import open_db
+from examen.store.schema import open_db as _open_db_file
 from examen.store.session import (
     AnswerRecord,
     SessionRecord,
@@ -360,7 +360,12 @@ def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None
     )
 
 
-def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
+def build_app(
+    *,
+    artifact_path: Path,
+    history_db_path: Path | None = None,
+    ephemeral: bool = False,
+) -> FastAPI:
     app = FastAPI(title="Examen", docs_url=None, redoc_url=None)
 
     static_dir = Path(__file__).parent / "static"
@@ -368,8 +373,45 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
     templates = Jinja2Templates(directory=str(template_dir))
 
+    _db_factory: sqlite3.Connection
+    if ephemeral:
+        db_url = "sqlite:///:memory:"
+        # Use a named shared-cache in-memory database so multiple open calls
+        # within the same process all see the same data.
+        from examen.store.schema import _apply_migration, _current_schema_version  # noqa: PLC0415
+
+        _seed_conn = sqlite3.connect(
+            "file:examen_ephemeral?mode=memory&cache=shared",
+            uri=True,
+            isolation_level=None,
+            check_same_thread=False,
+        )
+        _seed_conn.execute("PRAGMA journal_mode = WAL")
+        _seed_conn.execute("PRAGMA foreign_keys = ON")
+        if _current_schema_version(_seed_conn) is None:
+            _apply_migration(_seed_conn, "v1_initial.sql")
+
+        def open_db() -> sqlite3.Connection:
+            conn = sqlite3.connect(
+                "file:examen_ephemeral?mode=memory&cache=shared",
+                uri=True,
+                isolation_level=None,
+                check_same_thread=False,
+            )
+            conn.execute("PRAGMA foreign_keys = ON")
+            return conn
+    else:
+        if history_db_path is None:
+            raise ValueError("history_db_path is required when ephemeral=False")
+        db_url = f"sqlite:///{history_db_path}"
+        _file_db_path = history_db_path
+
+        def open_db() -> sqlite3.Connection:
+            return _open_db_file(_file_db_path)
+
     app.state.artifact_path = artifact_path
     app.state.history_db_path = history_db_path
+    app.state.db_url = db_url
     app.state.artifact = load_artifact(artifact_path)
 
     @app.get("/healthz")
@@ -399,7 +441,7 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
         _SESSION_STATES[session_id] = state
         _SESSION_POOLS[session_id] = pool
 
-        conn = open_db(app.state.history_db_path)
+        conn = open_db()
         try:
             repo = upsert_repo(
                 conn,
@@ -517,7 +559,7 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
     @app.post("/session/{session_id}/question/{question_id}/submit")
     async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
         # Early exit if session is already finalized
-        conn_check = open_db(app.state.history_db_path)
+        conn_check = open_db()
         try:
             finished_row = conn_check.execute(
                 "SELECT completed_at FROM session WHERE session_id = ?",
@@ -544,7 +586,7 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
         contrib = contribution(correctness=correctness, confidence=confidence, weight=weight)
         miscalib = miscalibration_delta(correctness=correctness, confidence=confidence)
 
-        conn = open_db(app.state.history_db_path)
+        conn = open_db()
         try:
             artifact = app.state.artifact
             topic = next(t for t in artifact["topics"] if t["id"] == question["topic_id"])
@@ -611,7 +653,7 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
 
     @app.get("/session/{session_id}/results")
     async def results(session_id: str, request: Request):  # type: ignore[no-untyped-def]
-        conn = open_db(app.state.history_db_path)
+        conn = open_db()
         try:
             row = conn.execute(
                 "SELECT total_questions_shown, overall_score, overall_calibration "
