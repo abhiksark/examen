@@ -20,7 +20,7 @@ def client(tmp_path: Path) -> TestClient:
 def test_app_serves_health(client: TestClient) -> None:
     r = client.get("/healthz")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok"}
+    assert r.text == "ok"
 
 
 def test_app_serves_static_css(client: TestClient) -> None:
