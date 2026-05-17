@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import sqlite3
 import uuid
@@ -418,20 +419,36 @@ def build_app(
     app.state.db_url = db_url
     app.state.artifact = load_artifact(artifact_path)
 
+    demo_mode = os.environ.get("EXAMEN_DEMO_MODE") == "1"
+    app.state.demo_mode = demo_mode
+
     @app.get("/healthz", response_class=PlainTextResponse)
     def healthz() -> str:
         return "ok"
 
-    @app.get("/")
-    async def root() -> RedirectResponse:
-        return RedirectResponse(url="/start", status_code=307)
+    if demo_mode:
+        @app.get("/")
+        async def landing(request: Request):  # type: ignore[no-untyped-def]
+            return templates.TemplateResponse(
+                request=request,
+                name="landing.html",
+                context={},
+            )
+
+        @app.get("/demo")
+        async def demo_redirect() -> RedirectResponse:
+            return RedirectResponse(url="/start", status_code=307)
+    else:
+        @app.get("/")
+        async def root() -> RedirectResponse:
+            return RedirectResponse(url="/start", status_code=307)
 
     @app.get("/start")
     async def start(request: Request):  # type: ignore[no-untyped-def]
         return templates.TemplateResponse(
             request=request,
             name="start.html",
-            context={"artifact": app.state.artifact},
+            context={"artifact": app.state.artifact, "demo_mode": demo_mode},
         )
 
     @app.post("/session/start")

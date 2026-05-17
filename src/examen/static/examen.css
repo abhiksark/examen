@@ -487,3 +487,21 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; opacity: 1; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Hosted-demo banner (rendered only when EXAMEN_DEMO_MODE=1)          */
+/* ------------------------------------------------------------------ */
+.demo-banner {
+  background: var(--surface-2, #fcfaf3);
+  border: 1px dashed var(--muted, #6a6660);
+  border-radius: 4px;
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  margin-bottom: var(--space-6, 1.5rem);
+  font-size: 0.9rem;
+  color: var(--fg, #1f1d1a);
+}
+.demo-banner code {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 1px 6px;
+  border-radius: 3px;
+}

@@ -2,6 +2,12 @@
 {% extends "base.html" %}
 {% block title %}Examen — {{ artifact.quiz_id }}{% endblock %}
 {% block content %}
+{% if demo_mode %}
+<div class="demo-banner" role="note">
+  This is a hosted demo of the bundled fixture quiz.
+  To quiz your own code: <code>pip install examen</code>.
+</div>
+{% endif %}
 <section class="start">
   <h1>Examen</h1>
   <p class="start__lede">A self-examination for code you just shipped.</p>
