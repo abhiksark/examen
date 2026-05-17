@@ -475,3 +475,15 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 /* ------------------------------------------------------------------ */
 .results__summary { color: var(--muted); margin: var(--space-2) 0 var(--space-8); }
 .results__footer { margin-top: var(--space-8); }
+
+/* ------------------------------------------------------------------ */
+/* Stage transitions (htmx hx-swap="outerHTML transition:true")        */
+/* ------------------------------------------------------------------ */
+::view-transition-old(root) { animation: examen-fade-out 180ms ease forwards; }
+::view-transition-new(root) { animation: examen-fade-in 180ms ease 180ms forwards; opacity: 0; }
+@keyframes examen-fade-out { to { opacity: 0; } }
+@keyframes examen-fade-in { to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; opacity: 1; }
+}
