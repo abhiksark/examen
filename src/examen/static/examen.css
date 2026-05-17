@@ -466,3 +466,9 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .answer-option:hover { border-color: var(--muted); }
 .answer-option input { margin-top: 2px; }
 .answer-option span { line-height: 1.4; }
+
+/* ------------------------------------------------------------------ */
+/* Results screen                                                      */
+/* ------------------------------------------------------------------ */
+.results__summary { color: var(--muted); margin: var(--space-2) 0 var(--space-8); }
+.results__footer { margin-top: var(--space-8); }

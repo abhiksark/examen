@@ -621,26 +621,50 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
                 raise HTTPException(status_code=404, detail="session not found")
             qshown, overall_score, overall_calib = row
             topic_rows = conn.execute(
-                "SELECT t.current_label, ts.topic_score, ts.topic_calibration, ts.floor_difficulty "
+                "SELECT ts.topic_id, t.current_label, ts.topic_score, "
+                "       ts.topic_calibration, ts.floor_difficulty, "
+                "       (SELECT AVG(a.confidence) FROM answer a "
+                "        WHERE a.session_id = ts.session_id "
+                "          AND a.topic_id = ts.topic_id) AS avg_confidence "
                 "FROM topic_session ts JOIN topic t USING(topic_id) "
                 "WHERE ts.session_id = ? ORDER BY t.current_label",
                 (session_id,),
             ).fetchall()
-            topics = [
+            topics: list[dict] = [  # type: ignore[type-arg]
                 {
-                    "label": r[0], "score": r[1], "calibration": r[2],
-                    "floor": r[3],
-                    "warn_overconfidence": (r[2] is not None and r[2] > 0.25),
+                    "id": r[0], "label": r[1], "score": r[2], "calibration": r[3],
+                    "floor": r[4],
+                    "avg_confidence": r[5] if r[5] is not None else 3.0,
+                    "warn_overconfidence": (r[3] is not None and r[3] > 0.25),
                 }
                 for r in topic_rows
             ]
         finally:
             conn.close()
+
+        for t in topics:
+            t["abbr"] = (
+                t["label"].split("/")[-1][:4]
+                if "/" in t["label"] else t["label"][:4]
+            ).strip()
+            t["avg_confidence"] = float(t.get("avg_confidence", 3.0))
+            t["verdict"] = _topic_verdict(
+                score=float(t["score"]),
+                calibration=float(t["calibration"]),
+                floor=int(t.get("floor") or 0),
+            )
+            t["warn"] = t["avg_confidence"] >= 3.5 and float(t["score"]) < 0.4
+
+        heatmap = _heatmap_grid(topics)
+        topics_sorted = sorted(topics, key=lambda x: x["score"])  # worst first
+
         return templates.TemplateResponse(
             request=request, name="results.html",
             context={
                 "qshown": qshown, "overall_score": overall_score or 0.0,
-                "overall_calib": overall_calib or 0.0, "topics": topics,
+                "overall_calib": overall_calib or 0.0,
+                "topics": topics_sorted,
+                "heatmap": heatmap,
             },
         )
 

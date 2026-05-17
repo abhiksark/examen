@@ -130,3 +130,45 @@ def test_stage2_has_answer_options(client: TestClient) -> None:
     r2 = client.post(m.group(1), data={"confidence": "3"})
     # The fixture's q1 is type=mc, so radios with name="choice"
     assert 'name="choice"' in r2.text
+
+
+def _complete_session(client: TestClient) -> str:
+    """Walk through the whole fixture quiz, answering everything. Returns final URL."""
+    import re as _re
+    seen_session = None
+    r = client.post("/session/start")
+    while True:
+        m = _re.search(r"/session/([^/]+)/question/([^/]+)/confidence", r.text)
+        if not m:
+            # Probably hit results
+            break
+        seen_session = m.group(1)
+        qid = m.group(2)
+        r = client.post(f"/session/{seen_session}/question/{qid}/confidence",
+                        data={"confidence": "3"})
+        # On stage 2, find submit URL and POST a choice
+        sm = _re.search(r"/session/([^/]+)/question/([^/]+)/submit", r.text)
+        if not sm:
+            break
+        # Pick first MC option or first blast_radius candidate
+        choice_m = _re.search(r'name="choice"\s+value="([^"]+)"', r.text)
+        if not choice_m:
+            break
+        r = client.post(f"/session/{sm.group(1)}/question/{sm.group(2)}/submit",
+                        data={"choice": choice_m.group(1)}, follow_redirects=True)
+    assert seen_session is not None
+    return seen_session
+
+
+def test_results_screen_has_heatmap(client: TestClient) -> None:
+    sid = _complete_session(client)
+    r = client.get(f"/session/{sid}/results")
+    assert r.status_code == 200
+    assert 'class="heatmap"' in r.text
+    assert "Knowledge × calibration" in r.text
+
+
+def test_results_screen_has_topic_cards(client: TestClient) -> None:
+    sid = _complete_session(client)
+    r = client.get(f"/session/{sid}/results")
+    assert 'class="topic-card' in r.text

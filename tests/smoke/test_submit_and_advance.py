@@ -64,8 +64,11 @@ def test_results_page_after_all_answered(
 
     r = client.get(f"/session/{sid}/results")
     assert r.status_code == 200
-    assert "Overall" in r.text
-    assert "Topic heatmap" in r.text
+    # Redesigned results screen: score/calibration in h1, heatmap section + topic cards.
+    assert "Score" in r.text
+    assert "Calibration" in r.text
+    assert 'class="heatmap"' in r.text
+    assert 'class="topic-card' in r.text
 
     # DB invariants
     conn = sqlite3.connect(str(db_path))
