@@ -373,7 +373,6 @@ def build_app(
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
     templates = Jinja2Templates(directory=str(template_dir))
 
-    _db_factory: sqlite3.Connection
     if ephemeral:
         db_url = "sqlite:///:memory:"
         # Use a named shared-cache in-memory database so multiple open calls
@@ -390,6 +389,11 @@ def build_app(
         _seed_conn.execute("PRAGMA foreign_keys = ON")
         if _current_schema_version(_seed_conn) is None:
             _apply_migration(_seed_conn, "v1_initial.sql")
+
+        # Pin the seed connection to app.state so it survives function return.
+        # SQLite tears down a shared-cache :memory: database when its last
+        # connection closes — losing _seed_conn would silently wipe the schema.
+        app.state._seed_conn = _seed_conn
 
         def open_db() -> sqlite3.Connection:
             conn = sqlite3.connect(
