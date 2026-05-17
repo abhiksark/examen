@@ -7,6 +7,7 @@ import html
 import json
 import re
 import sqlite3
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -394,7 +395,7 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
         question_budget = len(artifact["questions"])
         state = init_session_state(topic_ids=topic_ids, question_budget=question_budget)
         pool = _question_pool_from_artifact(artifact)
-        session_id = artifact["quiz_id"]
+        session_id = f"{artifact['quiz_id']}-{uuid.uuid4().hex[:8]}"
         _SESSION_STATES[session_id] = state
         _SESSION_POOLS[session_id] = pool
 

@@ -1,6 +1,7 @@
 # tests/smoke/test_confidence_lock.py
 """Smoke tests for the confidence-lock semantics."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -18,13 +19,17 @@ def client(tmp_path: Path) -> TestClient:
 
 
 def _start(client: TestClient) -> str:
-    return client.post("/session/start").text  # returns stage-1 html
+    """Start a session and return the dynamic session_id from the response HTML."""
+    html = client.post("/session/start").text
+    m = re.search(r"/session/([^/]+)/question/", html)
+    assert m, "Could not extract session_id from /session/start response"
+    return m.group(1)
 
 
 def test_post_confidence_returns_stage2_with_options(client: TestClient) -> None:
-    _start(client)
+    sid = _start(client)
     r = client.post(
-        "/session/fixture-small-01/question/q1/confidence",
+        f"/session/{sid}/question/q1/confidence",
         data={"confidence": "4"},
     )
     assert r.status_code == 200
@@ -37,21 +42,21 @@ def test_post_confidence_returns_stage2_with_options(client: TestClient) -> None
 
 
 def test_stage2_blocked_without_prior_confidence(client: TestClient) -> None:
-    _start(client)
+    sid = _start(client)
     # Try to access stage 2 GET directly without POSTing confidence
-    r = client.get("/session/fixture-small-01/question/q1/answer")
+    r = client.get(f"/session/{sid}/question/q1/answer")
     assert r.status_code == 409  # confidence not committed
 
 
 def test_cannot_resubmit_confidence_for_same_question(client: TestClient) -> None:
-    _start(client)
+    sid = _start(client)
     r1 = client.post(
-        "/session/fixture-small-01/question/q1/confidence",
+        f"/session/{sid}/question/q1/confidence",
         data={"confidence": "3"},
     )
     assert r1.status_code == 200
     r2 = client.post(
-        "/session/fixture-small-01/question/q1/confidence",
+        f"/session/{sid}/question/q1/confidence",
         data={"confidence": "5"},
     )
     assert r2.status_code == 409  # already committed

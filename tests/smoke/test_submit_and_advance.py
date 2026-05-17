@@ -1,6 +1,7 @@
 # tests/smoke/test_submit_and_advance.py
 """End-to-end smoke test: full session walking from start to results."""
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -10,6 +11,13 @@ from fastapi.testclient import TestClient
 from examen.serve import build_app
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "example_quiz_small.json"
+
+
+def _extract_sid(html: str) -> str:
+    """Extract the dynamic session_id from a /session/start response HTML."""
+    m = re.search(r"/session/([^/]+)/question/", html)
+    assert m, "Could not extract session_id from /session/start response"
+    return m.group(1)
 
 
 @pytest.fixture
@@ -25,8 +33,8 @@ def test_results_page_after_all_answered(
     """Walk through all 5 baseline questions with q4 deliberately wrong and verify
     grading is recorded, finalize succeeds, results render, and DB invariants hold."""
     client, db_path = client_and_db
-    client.post("/session/start")
-    sid = "fixture-small-01"
+    r = client.post("/session/start")
+    sid = _extract_sid(r.text)
     # Correct answers per the fixture (q1=b, q2=full set, q3=a, q4=a, q5=full set).
     # Confidence 4 throughout.
     # q4 (api mc) is deliberately answered WRONG ('b' instead of 'a') so the api
@@ -113,10 +121,11 @@ def test_submit_blocked_without_confidence(
     client_and_db: tuple[TestClient, Path],
 ) -> None:
     client, _ = client_and_db
-    client.post("/session/start")
+    r_start = client.post("/session/start")
+    sid = _extract_sid(r_start.text)
     # Try to submit q1 without committing confidence first
     r = client.post(
-        "/session/fixture-small-01/question/q1/submit",
+        f"/session/{sid}/question/q1/submit",
         data={"choice": ["a"]},
     )
     assert r.status_code == 409
@@ -127,8 +136,8 @@ def test_submit_after_finalize_redirects_to_results(
 ) -> None:
     """Posting an extra submit after the session finalizes should redirect to results, not crash."""
     client, _ = client_and_db
-    client.post("/session/start")
-    sid = "fixture-small-01"
+    r = client.post("/session/start")
+    sid = _extract_sid(r.text)
     # Walk all 5 questions correctly to finalize
     strategies = [
         ("q1", 4, {"choice": ["b"]}),
