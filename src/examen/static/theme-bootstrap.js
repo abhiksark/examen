@@ -9,7 +9,17 @@
 
   var stored = null;
   try { stored = localStorage.getItem("examen-theme"); } catch (e) { /* private mode */ }
-  document.documentElement.setAttribute("data-theme", resolve(stored));
+  var resolved = resolve(stored);
+  document.documentElement.setAttribute("data-theme", resolved);
+
+  function syncToggleTitle(state, resolvedNow) {
+    var btn = document.querySelector(".theme-toggle");
+    if (!btn) return;
+    btn.title = "Theme: " + state + (state === "auto" ? " (currently " + resolvedNow + ")" : "");
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    syncToggleTitle(stored || "auto", resolved);
+  });
 
   window.examenCycleTheme = function (btn) {
     var current = null;

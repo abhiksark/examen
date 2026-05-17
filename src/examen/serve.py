@@ -635,7 +635,6 @@ def build_app(*, artifact_path: Path, history_db_path: Path) -> FastAPI:
                     "id": r[0], "label": r[1], "score": r[2], "calibration": r[3],
                     "floor": r[4],
                     "avg_confidence": r[5] if r[5] is not None else 3.0,
-                    "warn_overconfidence": (r[3] is not None and r[3] > 0.25),
                 }
                 for r in topic_rows
             ]
