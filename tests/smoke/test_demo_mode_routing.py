@@ -11,7 +11,9 @@ from examen.serve import build_app
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "example_quiz_small.json"
 
 
-def test_default_mode_root_serves_quiz_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_default_mode_root_serves_quiz_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.delenv("EXAMEN_DEMO_MODE", raising=False)
     app = build_app(artifact_path=FIXTURE, history_db_path=tmp_path / "h.db")
     client = TestClient(app)
@@ -27,7 +29,9 @@ def test_default_mode_root_serves_quiz_start(monkeypatch: pytest.MonkeyPatch, tm
     assert demo.status_code == 404
 
 
-def test_demo_mode_root_serves_landing_and_demo_serves_quiz(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_demo_mode_root_serves_landing_and_demo_serves_quiz(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setenv("EXAMEN_DEMO_MODE", "1")
     app = build_app(artifact_path=FIXTURE, history_db_path=tmp_path / "h.db")
     client = TestClient(app)

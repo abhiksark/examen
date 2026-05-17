@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from examen.serve import build_app
 
-
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "example_quiz_small.json"
 
 
