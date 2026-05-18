@@ -2,13 +2,16 @@
 {% extends "base.html" %}
 {% block title %}Q{{ qnum }} (answer) — {{ topic_label }}{% endblock %}
 {% block content %}
-<div class="progress-sliver">
+<div class="progress-sliver" role="progressbar"
+     aria-label="Quiz progress"
+     aria-valuemin="0" aria-valuemax="{{ qtotal }}" aria-valuenow="{{ qnum }}">
   <div class="progress-sliver__fill" style="width: {{ (qnum * 100 / qtotal)|round(1) }}%"></div>
 </div>
 
 {% include "_bead_row.html" %}
 
 <section class="question stage-2">
+  <h1 class="question__topic">{{ topic_label }}</h1>
   <p class="question__prompt">{{ question.prompt }}</p>
 
   {% for block in code_blocks %}
@@ -32,31 +35,46 @@
         hx-target="body" hx-swap="outerHTML transition:true"
         class="question__form">
     {% if question.type == "mc" %}
-      <div class="answer-options" role="radiogroup">
-        {% for opt in question.answer.options %}
-          <label class="answer-option">
-            <input type="radio" name="choice" value="{{ opt.id }}" required>
-            <span>{{ opt.text }}</span>
-          </label>
-        {% endfor %}
-      </div>
+      <fieldset class="answer-fieldset">
+        <legend class="answer-fieldset__legend">Pick the best answer</legend>
+        <div class="answer-options" role="radiogroup">
+          {% for opt in question.answer.options %}
+            <label class="answer-option">
+              <input type="radio" name="choice" value="{{ opt.id }}" required>
+              <span>{{ opt.text }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </fieldset>
     {% elif question.type == "blast_radius" %}
-      <div class="answer-options">
-        {% for cand in question.answer.candidates %}
-          <label class="answer-option">
-            <input type="checkbox" name="choice" value="{{ cand }}">
-            <span>{{ cand }}</span>
-          </label>
-        {% endfor %}
-      </div>
+      <fieldset class="answer-fieldset">
+        <legend class="answer-fieldset__legend">Select every file affected — at least one</legend>
+        <div class="answer-options" data-min-checked="1">
+          {% for cand in question.answer.candidates %}
+            <label class="answer-option">
+              <input type="checkbox" name="choice" value="{{ cand }}">
+              <span>{{ cand }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </fieldset>
     {% endif %}
-    <button type="submit">Submit</button>
+    <button type="submit" id="submit-btn" disabled>Submit answer</button>
   </form>
 </section>
 <script>
   (function () {
     var form = document.querySelector("form.question__form");
     if (!form) return;
+    var btn = form.querySelector("#submit-btn");
+
+    function anyChecked() {
+      return form.querySelectorAll('input[name="choice"]:checked').length > 0;
+    }
+    function refresh() { if (btn) btn.disabled = !anyChecked(); }
+    form.addEventListener("change", refresh);
+    refresh();
+
     form.addEventListener("htmx:beforeRequest", function () {
       var checked = form.querySelectorAll('input[name="choice"]:checked');
       if (!checked.length) return;
@@ -65,6 +83,13 @@
         if (lbl) lbl.classList.add("flash--good");
       });
     });
+
+    // After htmx body-swap, focus the first choice so the keyboard user can
+    // move with arrows / space without tabbing through the page header.
+    var firstChoice = form.querySelector('input[name="choice"]');
+    if (firstChoice && typeof firstChoice.focus === "function") {
+      setTimeout(function () { firstChoice.focus({ preventScroll: true }); }, 60);
+    }
   })();
 </script>
 {% endblock %}

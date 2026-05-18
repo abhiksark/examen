@@ -600,8 +600,16 @@ def build_app(
         choices = list(form.getlist("choice"))
         # Coerce to plain strings (form values are always str for non-file inputs)
         choices_str: list[str] = [c if isinstance(c, str) else "" for c in choices]
+        # Drop empties so a stray "" doesn't pass the min-1 check.
+        choices_str = [c for c in choices_str if c]
 
         question = _find_question(app.state.artifact, question_id)
+        # Both question types require at least one selection. mc has `required` on
+        # the radios so the browser blocks empty submits client-side, but a scripted
+        # POST or an old browser can still slip through — guard server-side too.
+        if not choices_str:
+            raise HTTPException(status_code=400, detail="select at least one answer")
+
         correctness = _grade(question, choices_str)
         weight = float(question.get("weight", 1.0))
         contrib = contribution(correctness=correctness, confidence=confidence, weight=weight)

@@ -16,7 +16,7 @@
                title="{{ t.label }} · score {{ '%.2f'|format(t.score) }} · cal {{ '%+.2f'|format(t.calibration) }}"
                data-warn="{{ 'true' if is_warn else 'false' }}">{{ t.abbr }}</a>
           {% endfor %}
-          {% if not cell %}<span class="heatmap__empty">·</span>{% endif %}
+          {% if not cell %}<span class="heatmap__empty" aria-hidden="true">·</span>{% endif %}
         </div>
       {% endfor %}
     {% endfor %}
