@@ -9,9 +9,16 @@
     var form = getActiveForm();
     if (!form) return;
 
-    // Don't hijack keys when the user is typing in an input or has a modifier
-    var tag = (document.activeElement && document.activeElement.tagName) || "";
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    // Don't hijack keys when the user is genuinely typing or holding a modifier.
+    // Radio + checkbox inputs are explicitly INCLUDED in shortcut handling —
+    // pressing "5" while focused on the first confidence radio must still
+    // jump to chip 5, otherwise the merged-screen autofocus kills the
+    // number-key shortcut. Only text-entry inputs short-circuit.
+    var ae = document.activeElement;
+    var tag = (ae && ae.tagName) || "";
+    var type = (ae && ae.type) || "";
+    if (tag === "TEXTAREA") return;
+    if (tag === "INPUT" && type !== "radio" && type !== "checkbox") return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     if (e.key >= "1" && e.key <= "5") {
