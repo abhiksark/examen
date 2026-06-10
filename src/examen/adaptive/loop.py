@@ -7,7 +7,8 @@ Pure functions over dataclass state. No I/O.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+
+from examen.artifact.types import Question
 
 INITIAL_LEVEL = 2
 MAX_LEVEL = 5
@@ -95,15 +96,15 @@ class NoMoreQuestionsError(Exception):
 class QuestionPool:
     """All questions available for a session."""
 
-    baseline: list[dict[str, Any]]
-    drill_by_topic: dict[str, list[dict[str, Any]]]
+    baseline: list[Question]
+    drill_by_topic: dict[str, list[Question]]
 
 
 def _pick_closest_difficulty(
-    questions: list[dict[str, Any]],
+    questions: list[Question],
     target_level: int,
     asked: set[str],
-) -> dict[str, Any] | None:
+) -> Question | None:
     """Pick the unasked question closest to target_level (tiebreak: lower difficulty)."""
     candidates = [q for q in questions if q["id"] not in asked]
     if not candidates:
@@ -117,7 +118,7 @@ def _pick_closest_difficulty(
 def select_next_question(
     state: SessionState,
     pool: QuestionPool,
-) -> dict[str, Any]:
+) -> Question:
     """Select the next question per the adaptive rules.
 
     Priority:

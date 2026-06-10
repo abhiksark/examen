@@ -15,9 +15,10 @@ import sqlite3
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -37,6 +38,7 @@ from examen.adaptive.scoring import (
     miscalibration_delta,
 )
 from examen.artifact.loader import load_artifact
+from examen.artifact.types import Artifact, Question
 from examen.codeview import build_code_blocks
 from examen.sessions import SessionRegistry
 from examen.store.repo import upsert_repo
@@ -57,25 +59,25 @@ from examen.viewmodel import (
 )
 
 
-def _question_pool_from_artifact(artifact: dict) -> QuestionPool:  # type: ignore[type-arg]
-    drill_map: dict[str, list] = {t["id"]: [] for t in artifact["topics"]}  # type: ignore[type-arg]
-    for tid, qs in artifact.get("drill_questions", {}).items():
+def _question_pool_from_artifact(artifact: Artifact) -> QuestionPool:
+    drill_map: dict[str, list[Question]] = {t["id"]: [] for t in artifact["topics"]}
+    for tid, qs in artifact["drill_questions"].items():
         drill_map.setdefault(tid, []).extend(qs)
     return QuestionPool(baseline=artifact["questions"], drill_by_topic=drill_map)
 
 
-def _find_question(artifact: dict, qid: str) -> dict:  # type: ignore[type-arg]
+def _find_question(artifact: Artifact, qid: str) -> Question:
     for q in artifact["questions"]:
         if q["id"] == qid:
-            return q  # type: ignore[no-any-return]
-    for qs in artifact.get("drill_questions", {}).values():
+            return q
+    for qs in artifact["drill_questions"].values():
         for q in qs:
             if q["id"] == qid:
-                return q  # type: ignore[no-any-return]
+                return q
     raise HTTPException(status_code=404, detail=f"question {qid} not found")
 
 
-def _grade(question: dict, choices: list[str]) -> float:  # type: ignore[type-arg]
+def _grade(question: Question, choices: list[str]) -> float:
     """Return correctness in [0, 1] for this answer to this question."""
     if question["type"] == "mc":
         if len(choices) != 1:
@@ -91,7 +93,7 @@ def _grade(question: dict, choices: list[str]) -> float:  # type: ignore[type-ar
 def _finalize(
     conn: sqlite3.Connection,
     session_id: str,
-    artifact: dict,  # type: ignore[type-arg]
+    artifact: Artifact,
     state: SessionState,
 ) -> None:
     """Compute aggregates from the answer table and write topic_session + session totals.
@@ -231,7 +233,7 @@ def build_app(
 
     if demo_mode:
         @app.get("/")
-        async def landing(request: Request):  # type: ignore[no-untyped-def]
+        async def landing(request: Request) -> Response:
             return templates.TemplateResponse(
                 request=request,
                 name="landing.html",
@@ -247,7 +249,7 @@ def build_app(
             return RedirectResponse(url="/start", status_code=307)
 
     @app.get("/start")
-    async def start(request: Request):  # type: ignore[no-untyped-def]
+    async def start(request: Request) -> Response:
         return templates.TemplateResponse(
             request=request,
             name="start.html",
@@ -255,8 +257,8 @@ def build_app(
         )
 
     @app.post("/session/start")
-    async def session_start(request: Request):  # type: ignore[no-untyped-def]
-        artifact = app.state.artifact
+    async def session_start(request: Request) -> Response:
+        artifact: Artifact = app.state.artifact
         topic_ids = [t["id"] for t in artifact["topics"]]
         question_budget = len(artifact["questions"])
         state = init_session_state(topic_ids=topic_ids, question_budget=question_budget)
@@ -294,15 +296,15 @@ def build_app(
             request, session_id, question, 1, question_budget, topic_label, state,
         )
 
-    def _render_question(  # type: ignore[no-untyped-def]
+    def _render_question(
         request: Request,
         session_id: str,
-        question: dict,  # type: ignore[type-arg]
+        question: Question,
         qnum: int,
         qtotal: int,
         topic_label: str,
         state: SessionState,
-    ):
+    ) -> Response:
         sessions.set_current(session_id, question["id"])
         return templates.TemplateResponse(
             request=request,
@@ -314,7 +316,7 @@ def build_app(
                 "qnum": qnum, "qtotal": qtotal,
                 "code_blocks": build_code_blocks(
                     Path(app.state.artifact["repo"]["root"]),
-                    question.get("context", {}).get("files", []),
+                    question["context"]["files"],
                 ),
                 "chip_labels": CHIP_LABELS,
                 "beads": build_beads(state, qnum),
@@ -322,7 +324,7 @@ def build_app(
         )
 
     @app.post("/session/{session_id}/question/{question_id}/submit")
-    async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
+    async def submit_answer(session_id: str, question_id: str, request: Request) -> Response:
         # Early exit if session is already finalized; detect duplicates.
         conn_check = open_db()
         try:
@@ -350,7 +352,7 @@ def build_app(
             # Duplicate submit (double-click / retry). Idempotent: re-render
             # whatever question is currently on screen, record nothing.
             current_qid = sessions.current(session_id)
-            artifact = app.state.artifact
+            artifact: Artifact = app.state.artifact
             assert current_qid is not None  # set whenever a question rendered
             current_q = _find_question(artifact, current_qid)
             state = sessions.state(session_id)
@@ -365,9 +367,11 @@ def build_app(
 
         form = await request.form()
         confidence_raw = form.get("confidence")
+        if not isinstance(confidence_raw, str):
+            raise HTTPException(status_code=400, detail="confidence must be int 1..5")
         try:
-            confidence = int(confidence_raw)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+            confidence = int(confidence_raw)
+        except ValueError:
             raise HTTPException(status_code=400, detail="confidence must be int 1..5") from None
         if confidence not in {1, 2, 3, 4, 5}:
             raise HTTPException(status_code=400, detail="confidence out of range")
@@ -447,7 +451,7 @@ def build_app(
             conn.close()
 
     @app.get("/session/{session_id}/results")
-    async def results(session_id: str, request: Request):  # type: ignore[no-untyped-def]
+    async def results(session_id: str, request: Request) -> Response:
         conn = open_db()
         try:
             row = conn.execute(
@@ -468,7 +472,7 @@ def build_app(
                 "WHERE ts.session_id = ? ORDER BY t.current_label",
                 (session_id,),
             ).fetchall()
-            topics: list[dict] = [  # type: ignore[type-arg]
+            topics: list[dict[str, Any]] = [
                 {
                     "id": r[0], "label": r[1], "score": r[2], "calibration": r[3],
                     "floor": r[4],

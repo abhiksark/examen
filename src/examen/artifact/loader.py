@@ -10,6 +10,8 @@ from typing import Any, cast
 
 import jsonschema
 
+from examen.artifact.types import Artifact
+
 SUPPORTED_SCHEMA_VERSION = 1
 
 
@@ -55,7 +57,7 @@ def _check_topic_cross_refs(data: dict[str, Any]) -> None:
                 )
 
 
-def load_artifact(path: Path | str) -> dict[str, Any]:
+def load_artifact(path: Path | str) -> Artifact:
     """Load and validate a quiz artifact from disk.
 
     Raises:
@@ -91,4 +93,6 @@ def load_artifact(path: Path | str) -> dict[str, Any]:
         ) from e
 
     _check_topic_cross_refs(data)
-    return data
+    # Safe: the artifact just passed jsonschema validation against the
+    # contract these TypedDicts mirror.
+    return cast(Artifact, data)

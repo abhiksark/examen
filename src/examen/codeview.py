@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from examen.artifact.types import FileRef
+
 
 def parse_lines_spec(spec: str) -> list[tuple[int, int]]:
     """Parse a lines spec like '38', '38-48', '38,55-60'.
@@ -44,7 +46,7 @@ def parse_lines_spec(spec: str) -> list[tuple[int, int]]:
     return out
 
 
-def load_code_context(repo_root: Path, file_ref: dict[str, Any]) -> str:
+def load_code_context(repo_root: Path, file_ref: FileRef) -> str:
     """Load and slice file contents per the artifact's file ref.
 
     file_ref is {"path": str, "lines": str}. Failures degrade to a parenthesized
@@ -129,7 +131,7 @@ def highlight_python(src: str) -> str:
 
 
 def build_code_blocks(
-    repo_root: Path, files: list[dict[str, Any]]
+    repo_root: Path, files: list[FileRef]
 ) -> list[dict[str, Any]]:
     """Turn artifact file refs into template-ready code blocks."""
     out: list[dict[str, Any]] = []
