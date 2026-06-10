@@ -524,6 +524,13 @@ def build_app(
 
     @app.post("/session/{session_id}/question/{question_id}/submit")
     async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
+        # Adaptive state is in-memory only; a restart loses it. Degrade to a
+        # friendly page. 200 (not 4xx) so the htmx body-swap still happens.
+        if session_id not in _SESSION_STATES:
+            return templates.TemplateResponse(
+                request=request, name="session_expired.html", context={},
+            )
+
         # Early exit if session is already finalized; reject duplicates.
         conn_check = open_db()
         try:

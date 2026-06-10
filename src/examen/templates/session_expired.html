@@ -1,0 +1,13 @@
+{# src/examen/templates/session_expired.html #}
+{% extends "base.html" %}
+{% block title %}Session expired — Examen{% endblock %}
+{% block content %}
+<section class="expired">
+  <h1>This session has expired</h1>
+  <p class="expired__lede">
+    The server restarted while your quiz was in flight, and your in-progress
+    answers can't be resumed. Your previously completed sessions are untouched.
+  </p>
+  <p><a class="expired__cta" href="/start">Start a fresh quiz →</a></p>
+</section>
+{% endblock %}

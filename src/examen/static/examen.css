@@ -516,6 +516,16 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .answer-option.flash--warn { border-color: var(--warn); }
 
 /* ------------------------------------------------------------------ */
+/* Session-expired screen                                              */
+/* ------------------------------------------------------------------ */
+.expired__lede {
+  color: var(--muted);
+  margin: var(--space-3) 0 var(--space-6);
+  max-width: 48ch;
+}
+.expired__cta { font-weight: 500; }
+
+/* ------------------------------------------------------------------ */
 /* Results screen                                                      */
 /* ------------------------------------------------------------------ */
 .results__summary { color: var(--muted); margin: var(--space-2) 0 var(--space-8); }
