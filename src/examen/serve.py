@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,7 @@ from examen.codeview import build_code_blocks
 from examen.sessions import SessionRegistry
 from examen.store.repo import upsert_repo
 from examen.store.schema import open_db as _open_db_file
+from examen.store.schema import open_db_ephemeral
 from examen.store.session import (
     AnswerRecord,
     SessionRecord,
@@ -177,45 +179,23 @@ def build_app(
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
     templates = Jinja2Templates(directory=str(template_dir))
 
+    open_db: Callable[[], sqlite3.Connection]
     if ephemeral:
         db_url = "sqlite:///:memory:"
-        # Use a named shared-cache in-memory database so multiple open calls
-        # within the same process all see the same data.
-        from examen.store.schema import _apply_migration, _current_schema_version  # noqa: PLC0415
-
-        _seed_conn = sqlite3.connect(
-            "file:examen_ephemeral?mode=memory&cache=shared",
-            uri=True,
-            isolation_level=None,
-            check_same_thread=False,
-        )
-        _seed_conn.execute("PRAGMA journal_mode = WAL")
-        _seed_conn.execute("PRAGMA foreign_keys = ON")
-        if _current_schema_version(_seed_conn) is None:
-            _apply_migration(_seed_conn, "v1_initial.sql")
-
-        # Pin the seed connection to app.state so it survives function return.
-        # SQLite tears down a shared-cache :memory: database when its last
-        # connection closes — losing _seed_conn would silently wipe the schema.
+        open_db, _seed_conn = open_db_ephemeral()
+        # Pin the seed connection to app.state so it survives function return;
+        # SQLite destroys the shared-cache db when its last connection closes.
         app.state._seed_conn = _seed_conn
-
-        def open_db() -> sqlite3.Connection:
-            conn = sqlite3.connect(
-                "file:examen_ephemeral?mode=memory&cache=shared",
-                uri=True,
-                isolation_level=None,
-                check_same_thread=False,
-            )
-            conn.execute("PRAGMA foreign_keys = ON")
-            return conn
     else:
         if history_db_path is None:
             raise ValueError("history_db_path is required when ephemeral=False")
         db_url = f"sqlite:///{history_db_path}"
         _file_db_path = history_db_path
 
-        def open_db() -> sqlite3.Connection:
+        def _open_file_db() -> sqlite3.Connection:
             return _open_db_file(_file_db_path)
+
+        open_db = _open_file_db
 
     sessions = SessionRegistry()
     app.state.sessions = sessions

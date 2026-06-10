@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from importlib import resources
 from pathlib import Path
 
@@ -56,3 +57,33 @@ def open_db(path: Path) -> sqlite3.Connection:
     # Future: v1 -> v2 migrations would go here.
 
     return conn
+
+
+def open_db_ephemeral(
+    name: str = "examen_ephemeral",
+) -> tuple[Callable[[], sqlite3.Connection], sqlite3.Connection]:
+    """Create and migrate a named shared-cache in-memory database.
+
+    Returns (open_fn, seed_conn). open_fn yields fresh connections that all
+    see the same data. The caller MUST keep seed_conn alive for the lifetime
+    of the database: SQLite tears down a shared-cache :memory: database the
+    moment its last connection closes, schema and all.
+    """
+    uri = f"file:{name}?mode=memory&cache=shared"
+
+    def _open() -> sqlite3.Connection:
+        conn = sqlite3.connect(
+            uri, uri=True, isolation_level=None, check_same_thread=False,
+        )
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    seed_conn = sqlite3.connect(
+        uri, uri=True, isolation_level=None, check_same_thread=False,
+    )
+    seed_conn.execute("PRAGMA journal_mode = WAL")
+    seed_conn.execute("PRAGMA foreign_keys = ON")
+    if _current_schema_version(seed_conn) is None:
+        _apply_migration(seed_conn, "v1_initial.sql")
+
+    return _open, seed_conn

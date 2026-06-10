@@ -17,7 +17,16 @@ import uvicorn
 
 from examen import __version__
 from examen.serve import build_app
+from examen.store import queries
 from examen.store.schema import open_db as _open_db
+
+# Every history-touching command takes the same db-path option; declare once.
+_history_db_option = click.option(
+    "--history-db",
+    default=lambda: Path.home() / ".examen" / "history.db",
+    type=click.Path(path_type=Path),
+    help="Path to the longitudinal history SQLite db.",
+)
 
 
 def _pick_port(preferred: int) -> int:
@@ -41,12 +50,7 @@ def main() -> None:
 @main.command()
 @click.argument("artifact", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--port", default=8780, type=int, help="Port to bind (default 8780).")
-@click.option(
-    "--history-db",
-    default=lambda: Path.home() / ".examen" / "history.db",
-    type=click.Path(path_type=Path),
-    help="Path to the longitudinal history SQLite db.",
-)
+@_history_db_option
 @click.option("--no-browser", is_flag=True, help="Do not auto-open the browser.")
 @click.option(
     "--ephemeral",
@@ -92,7 +96,7 @@ def generate() -> None:
     raise SystemExit(2)
 
 
-def _print_sessions(rows: list[tuple[object, ...]], repo_name: str) -> None:
+def _print_sessions(rows: list[queries.SessionSummaryRow], repo_name: str) -> None:
     click.echo(f"\n{repo_name}")
     click.echo("-" * len(repo_name))
     if not rows:
@@ -109,90 +113,49 @@ def _print_sessions(rows: list[tuple[object, ...]], repo_name: str) -> None:
 
 
 @main.command()
-@click.option(
-    "--history-db",
-    default=lambda: Path.home() / ".examen" / "history.db",
-    type=click.Path(path_type=Path),
-)
+@_history_db_option
 @click.option("--repo", "repo_path", default=None, help="Filter by repo canonical path.")
 def history(history_db: Path, repo_path: str | None) -> None:
     """List recent quiz sessions across repos (or one repo with --repo)."""
     conn = _open_db(history_db)
     try:
         if repo_path:
-            row = conn.execute(
-                "SELECT repo_id, display_name FROM repo WHERE canonical_path = ?",
-                (repo_path,),
-            ).fetchone()
-            if row is None:
+            found = queries.repo_by_path(conn, repo_path)
+            if found is None:
                 click.echo(f"No sessions for repo: {repo_path}")
                 return
-            repo_id, display = row
-            rows = conn.execute(
-                "SELECT session_id, started_at, completed_at, overall_score, "
-                "overall_calibration, total_questions_shown "
-                "FROM session WHERE repo_id = ? ORDER BY started_at DESC LIMIT 20",
-                (repo_id,),
-            ).fetchall()
-            _print_sessions(rows, display)
+            repo_id, display = found
+            _print_sessions(
+                queries.recent_sessions(conn, repo_id=repo_id, limit=20), display,
+            )
         else:
-            repos = conn.execute(
-                "SELECT repo_id, canonical_path, display_name FROM repo ORDER BY display_name"
-            ).fetchall()
+            repos = queries.list_repos(conn)
             if not repos:
                 click.echo("No sessions yet.")
                 return
             for rid, _, name in repos:
-                rows = conn.execute(
-                    "SELECT session_id, started_at, completed_at, overall_score, "
-                    "overall_calibration, total_questions_shown "
-                    "FROM session WHERE repo_id = ? ORDER BY started_at DESC LIMIT 5",
-                    (rid,),
-                ).fetchall()
-                _print_sessions(rows, name)
+                _print_sessions(
+                    queries.recent_sessions(conn, repo_id=rid, limit=5), name,
+                )
     finally:
         conn.close()
 
 
 @main.command()
-@click.option(
-    "--history-db",
-    default=lambda: Path.home() / ".examen" / "history.db",
-    type=click.Path(path_type=Path),
-)
+@_history_db_option
 @click.option("--repo", "repo_path", required=True, help="Repo canonical path.")
 @click.option("--topic", default=None, help="Filter to a single topic label.")
 def trend(history_db: Path, repo_path: str, topic: str | None) -> None:
     """ASCII trend chart of overall (or per-topic) score over time."""
     conn = _open_db(history_db)
     try:
-        row = conn.execute(
-            "SELECT repo_id FROM repo WHERE canonical_path = ?", (repo_path,),
-        ).fetchone()
-        if row is None:
+        found = queries.repo_by_path(conn, repo_path)
+        if found is None:
             click.echo(f"No data for repo: {repo_path}")
             return
-        repo_id = row[0]
+        repo_id, _ = found
 
-        if topic:
-            rows = conn.execute(
-                """
-                SELECT s.generated_at, ts.topic_score
-                FROM topic_session ts
-                JOIN session s USING(session_id)
-                JOIN topic t USING(topic_id)
-                WHERE t.repo_id = ? AND t.current_label = ?
-                ORDER BY s.generated_at
-                """,
-                (repo_id, topic),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT generated_at, overall_score FROM session "
-                "WHERE repo_id = ? AND overall_score IS NOT NULL ORDER BY generated_at",
-                (repo_id,),
-            ).fetchall()
-
+        rows = queries.score_trend(conn, repo_id=repo_id, topic_label=topic)
         if not rows:
             click.echo("No data points.")
             return
@@ -220,11 +183,7 @@ def _parse_duration(s: str) -> timedelta:
 
 
 @main.command()
-@click.option(
-    "--history-db",
-    default=lambda: Path.home() / ".examen" / "history.db",
-    type=click.Path(path_type=Path),
-)
+@_history_db_option
 @click.option("--older-than", required=True, help="Duration like 30d, 6w, 6mo, 1y.")
 @click.option("--yes", is_flag=True, help="Skip confirmation prompt.")
 def prune(history_db: Path, older_than: str, yes: bool) -> None:
@@ -233,32 +192,17 @@ def prune(history_db: Path, older_than: str, yes: bool) -> None:
     cutoff_iso = cutoff.isoformat(timespec="seconds")
     conn = _open_db(history_db)
     try:
-        count = conn.execute(
-            "SELECT COUNT(*) FROM session "
-            "WHERE started_at < ? AND completed_at IS NOT NULL",
-            (cutoff_iso,),
-        ).fetchone()[0]
-        if count == 0:
+        ids = queries.completed_sessions_before(conn, cutoff_iso=cutoff_iso)
+        if not ids:
             click.echo("Nothing to prune.")
             return
-        if not yes and not click.confirm(f"Delete {count} sessions older than {older_than}?"):
+        if not yes and not click.confirm(
+            f"Delete {len(ids)} sessions older than {older_than}?"
+        ):
             click.echo("Aborted.")
             return
-        ids = [
-            r[0]
-            for r in conn.execute(
-                "SELECT session_id FROM session "
-                "WHERE started_at < ? AND completed_at IS NOT NULL",
-                (cutoff_iso,),
-            ).fetchall()
-        ]
-        placeholders = ",".join("?" * len(ids))
-        conn.execute(f"DELETE FROM answer WHERE session_id IN ({placeholders})", ids)
-        conn.execute(
-            f"DELETE FROM topic_session WHERE session_id IN ({placeholders})", ids
-        )
-        conn.execute(f"DELETE FROM session WHERE session_id IN ({placeholders})", ids)
-        click.echo(f"Pruned {count} sessions.")
+        queries.delete_sessions(conn, ids)
+        click.echo(f"Pruned {len(ids)} sessions.")
     finally:
         conn.close()
 
