@@ -49,6 +49,9 @@ from examen.store.topic import resolve_topic
 # rebuilds state from the answer table).
 _SESSION_STATES: dict[str, SessionState] = {}
 _SESSION_POOLS: dict[str, QuestionPool] = {}
+# question_id currently on screen per session; lets a duplicate submit
+# (double-click, network retry) re-render the same screen instead of 500ing.
+_SESSION_CURRENT: dict[str, str] = {}
 
 CHIP_LABELS = ["no idea", "guessing", "could be wrong", "pretty sure", "certain"]
 
@@ -501,6 +504,7 @@ def build_app(
         topic_label: str,
         state: SessionState,
     ):
+        _SESSION_CURRENT[session_id] = question["id"]
         return templates.TemplateResponse(
             request=request,
             name="question.html",
@@ -520,7 +524,7 @@ def build_app(
 
     @app.post("/session/{session_id}/question/{question_id}/submit")
     async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
-        # Early exit if session is already finalized.
+        # Early exit if session is already finalized; reject duplicates.
         conn_check = open_db()
         try:
             finished_row = conn_check.execute(
@@ -529,8 +533,28 @@ def build_app(
             ).fetchone()
             if finished_row and finished_row[0]:
                 return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
+            already_answered = conn_check.execute(
+                "SELECT 1 FROM answer WHERE session_id = ? AND question_id = ?",
+                (session_id, question_id),
+            ).fetchone()
         finally:
             conn_check.close()
+
+        if already_answered is not None:
+            # Duplicate submit (double-click / retry). Idempotent: re-render
+            # whatever question is currently on screen, record nothing.
+            current_qid = _SESSION_CURRENT[session_id]
+            artifact = app.state.artifact
+            current_q = _find_question(artifact, current_qid)
+            state = _SESSION_STATES[session_id]
+            topic_label = next(
+                t["label"] for t in artifact["topics"]
+                if t["id"] == current_q["topic_id"]
+            )
+            return _render_question(
+                request, session_id, current_q, state.questions_answered + 1,
+                len(artifact["questions"]), topic_label, state,
+            )
 
         form = await request.form()
         confidence_raw = form.get("confidence")
