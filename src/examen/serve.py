@@ -488,44 +488,27 @@ def build_app(
         topic_label = next(
             t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
         )
-        return templates.TemplateResponse(
-            request=request,
-            name="question_stage1.html",
-            context={
-                "question": question,
-                "session_id": session_id,
-                "topic_label": topic_label,
-                "qnum": 1, "qtotal": question_budget,
-                "code_blocks": _build_code_blocks(
-                    Path(app.state.artifact["repo"]["root"]),
-                    question.get("context", {}).get("files", []),
-                ),
-                "chip_labels": CHIP_LABELS,
-                "beads": _build_beads(state, 1),
-            },
+        return _render_question(
+            request, session_id, question, 1, question_budget, topic_label, state,
         )
 
-    # Confidence locks live alongside session state in memory.
-    # Key: (session_id, question_id) -> confidence (1..5)
-    confidence_locks: dict[tuple[str, str], int] = {}
-    app.state.confidence_locks = confidence_locks
-
-    def _render_stage2(  # type: ignore[no-untyped-def]
+    def _render_question(  # type: ignore[no-untyped-def]
         request: Request,
         session_id: str,
         question: dict,  # type: ignore[type-arg]
         qnum: int,
         qtotal: int,
         topic_label: str,
+        state: SessionState,
     ):
-        state = _SESSION_STATES[session_id]
         return templates.TemplateResponse(
             request=request,
-            name="question_stage2.html",
+            name="question.html",
             context={
-                "question": question, "session_id": session_id,
-                "qnum": qnum, "qtotal": qtotal, "topic_label": topic_label,
-                "locked_confidence": confidence_locks[(session_id, question["id"])],
+                "question": question,
+                "session_id": session_id,
+                "topic_label": topic_label,
+                "qnum": qnum, "qtotal": qtotal,
                 "code_blocks": _build_code_blocks(
                     Path(app.state.artifact["repo"]["root"]),
                     question.get("context", {}).get("files", []),
@@ -535,51 +518,9 @@ def build_app(
             },
         )
 
-    @app.post("/session/{session_id}/question/{question_id}/confidence")
-    async def commit_confidence(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
-        form = await request.form()
-        confidence_raw = form.get("confidence")
-        try:
-            confidence = int(confidence_raw)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=400, detail="confidence must be int 1..5") from None
-        if confidence not in {1, 2, 3, 4, 5}:
-            raise HTTPException(status_code=400, detail="confidence out of range")
-
-        key = (session_id, question_id)
-        if key in confidence_locks:
-            raise HTTPException(status_code=409, detail="confidence already committed")
-        confidence_locks[key] = confidence
-
-        artifact = app.state.artifact
-        question = _find_question(artifact, question_id)
-        topic_label = next(
-            t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
-        )
-        state = _SESSION_STATES[session_id]
-        qnum = state.questions_answered + 1
-        qtotal = len(artifact["questions"])
-        return _render_stage2(request, session_id, question, qnum, qtotal, topic_label)
-
-    @app.get("/session/{session_id}/question/{question_id}/answer")
-    async def stage2_direct(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
-        key = (session_id, question_id)
-        if key not in confidence_locks:
-            raise HTTPException(status_code=409, detail="confidence not committed")
-        artifact = app.state.artifact
-        question = _find_question(artifact, question_id)
-        topic_label = next(
-            t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
-        )
-        state = _SESSION_STATES[session_id]
-        return _render_stage2(
-            request, session_id, question,
-            state.questions_answered + 1, len(artifact["questions"]), topic_label,
-        )
-
     @app.post("/session/{session_id}/question/{question_id}/submit")
     async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
-        # Early exit if session is already finalized
+        # Early exit if session is already finalized.
         conn_check = open_db()
         try:
             finished_row = conn_check.execute(
@@ -591,12 +532,15 @@ def build_app(
         finally:
             conn_check.close()
 
-        key = (session_id, question_id)
-        if key not in confidence_locks:
-            raise HTTPException(status_code=409, detail="confidence not committed")
-        confidence = confidence_locks[key]
-
         form = await request.form()
+        confidence_raw = form.get("confidence")
+        try:
+            confidence = int(confidence_raw)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="confidence must be int 1..5") from None
+        if confidence not in {1, 2, 3, 4, 5}:
+            raise HTTPException(status_code=400, detail="confidence out of range")
+
         choices = list(form.getlist("choice"))
         # Coerce to plain strings (form values are always str for non-file inputs)
         choices_str: list[str] = [c if isinstance(c, str) else "" for c in choices]
@@ -662,20 +606,9 @@ def build_app(
             topic_label = next(t["label"] for t in artifact["topics"]
                                if t["id"] == next_q["topic_id"])
             next_qnum = state.questions_answered + 1
-            return templates.TemplateResponse(
-                request=request, name="question_stage1.html",
-                context={
-                    "question": next_q, "session_id": session_id,
-                    "topic_label": topic_label,
-                    "qnum": next_qnum,
-                    "qtotal": len(artifact["questions"]),
-                    "code_blocks": _build_code_blocks(
-                        Path(app.state.artifact["repo"]["root"]),
-                        next_q.get("context", {}).get("files", []),
-                    ),
-                    "chip_labels": CHIP_LABELS,
-                    "beads": _build_beads(state, next_qnum),
-                },
+            return _render_question(
+                request, session_id, next_q, next_qnum,
+                len(artifact["questions"]), topic_label, state,
             )
         finally:
             conn.close()

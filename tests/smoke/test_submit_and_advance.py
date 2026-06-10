@@ -56,18 +56,14 @@ def test_results_page_after_all_answered(
         ]}),  # correct
     ]
     for qid, conf, choices in strategies:
-        r1 = client.post(
-            f"/session/{sid}/question/{qid}/confidence",
-            data={"confidence": str(conf)},
-        )
-        assert r1.status_code == 200, f"confidence POST failed for {qid}"
-        r2 = client.post(
+        payload: dict[str, list[str] | str] = {**choices, "confidence": str(conf)}
+        r = client.post(
             f"/session/{sid}/question/{qid}/submit",
-            data=choices,
+            data=payload,
         )
-        # Either next stage-1 (200) or redirect to results (303)
-        assert r2.status_code in (200, 303), (
-            f"submit failed for {qid}: {r2.status_code}\n{r2.text[:300]}"
+        # Either next question screen (200) or redirect to results (303)
+        assert r.status_code in (200, 303), (
+            f"submit failed for {qid}: {r.status_code}\n{r.text[:300]}"
         )
 
     r = client.get(f"/session/{sid}/results")
@@ -123,12 +119,12 @@ def test_submit_blocked_without_confidence(
     client, _ = client_and_db
     r_start = client.post("/session/start")
     sid = _extract_sid(r_start.text)
-    # Try to submit q1 without committing confidence first
+    # Choice provided but no confidence — single combined endpoint requires both
     r = client.post(
         f"/session/{sid}/question/q1/submit",
         data={"choice": ["a"]},
     )
-    assert r.status_code == 409
+    assert r.status_code == 400
 
 
 def test_submit_after_finalize_redirects_to_results(
@@ -154,14 +150,14 @@ def test_submit_after_finalize_redirects_to_results(
         ]}),
     ]
     for qid, conf, choices in strategies:
-        client.post(f"/session/{sid}/question/{qid}/confidence",
-                    data={"confidence": str(conf)})
-        client.post(f"/session/{sid}/question/{qid}/submit", data=choices)
+        client.post(
+            f"/session/{sid}/question/{qid}/submit",
+            data={**choices, "confidence": str(conf)},
+        )
     # Try one more submit; must redirect, not crash
-    # Reuse q5's confidence lock (already committed); just re-POST submit
     r = client.post(
         f"/session/{sid}/question/q5/submit",
-        data={"choice": ["src/api/users.py"]},
+        data={"choice": ["src/api/users.py"], "confidence": "4"},
         follow_redirects=False,
     )
     assert r.status_code == 303

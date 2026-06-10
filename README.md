@@ -5,8 +5,9 @@
 I built this because I kept failing my own code reviews. I'd merge something
 Claude wrote, walk into standup the next day, get asked "why did you handle
 the edge case that way?" and freeze. Examen runs a 5-question quiz on your
-own repo, forces a 1–5 confidence rating before you answer, then shows you
-the code. The chip is locked. No walking it back.
+own repo. Each question shows you the code, the answer options, and a
+1–5 confidence chip on one screen. You submit both together, so your gut
+goes on the record at the same time as your answer.
 
 The results screen plots a heatmap: knowledge × calibration. Top-right is
 good. Top-left is dangerous — confident and wrong.
@@ -156,11 +157,12 @@ The **artifact format is the contract.** Anyone could write a different
 generator (different model, manual authoring, custom static analysis) and the
 runner doesn't change.
 
-### Why confidence-before-answer matters
+### Why confidence-alongside-answer matters
 
 A multiple-choice question with 4 options gives you a 25% chance of guessing
 right. Without measuring confidence, "I got it right" doesn't distinguish
-between *knowing* and *guessing*. With confidence locked before reveal:
+between *knowing* and *guessing*. With a confidence chip submitted alongside
+each answer:
 
 | Confidence | Correctness | Brier score | Interpretation |
 |---|---|---|---|

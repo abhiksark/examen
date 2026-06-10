@@ -34,22 +34,36 @@ def _start(client: TestClient) -> str:
 
 def test_blast_radius_rejects_empty_choice(client: TestClient) -> None:
     sid = _start(client)
-    # q2 in the fixture is a blast_radius question.
-    r1 = client.post(
-        f"/session/{sid}/question/q2/confidence", data={"confidence": "2"},
+    # q2 in the fixture is a blast_radius question. Confidence supplied, no choice.
+    r = client.post(
+        f"/session/{sid}/question/q2/submit", data={"confidence": "2"},
     )
-    assert r1.status_code == 200
-    r2 = client.post(f"/session/{sid}/question/q2/submit", data={})
-    assert r2.status_code == 400
-    assert "at least one" in r2.text.lower()
+    assert r.status_code == 400
+    assert "at least one" in r.text.lower()
 
 
 def test_mc_rejects_empty_choice(client: TestClient) -> None:
     sid = _start(client)
-    # q1 in the fixture is mc.
-    r1 = client.post(
-        f"/session/{sid}/question/q1/confidence", data={"confidence": "2"},
+    # q1 in the fixture is mc. Confidence supplied, no choice.
+    r = client.post(
+        f"/session/{sid}/question/q1/submit", data={"confidence": "2"},
     )
-    assert r1.status_code == 200
-    r2 = client.post(f"/session/{sid}/question/q1/submit", data={})
-    assert r2.status_code == 400
+    assert r.status_code == 400
+
+
+def test_submit_rejects_missing_confidence(client: TestClient) -> None:
+    sid = _start(client)
+    r = client.post(
+        f"/session/{sid}/question/q1/submit", data={"choice": "a"},
+    )
+    assert r.status_code == 400
+    assert "confidence" in r.text.lower()
+
+
+def test_submit_rejects_out_of_range_confidence(client: TestClient) -> None:
+    sid = _start(client)
+    r = client.post(
+        f"/session/{sid}/question/q1/submit",
+        data={"confidence": "9", "choice": "a"},
+    )
+    assert r.status_code == 400

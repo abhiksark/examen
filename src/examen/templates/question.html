@@ -1,6 +1,6 @@
-{# src/examen/templates/question_stage2.html #}
+{# src/examen/templates/question.html #}
 {% extends "base.html" %}
-{% block title %}Q{{ qnum }} (answer) — {{ topic_label }}{% endblock %}
+{% block title %}Q{{ qnum }} — {{ topic_label }}{% endblock %}
 {% block content %}
 <div class="progress-sliver" role="progressbar"
      aria-label="Quiz progress"
@@ -10,7 +10,7 @@
 
 {% include "_bead_row.html" %}
 
-<section class="question stage-2">
+<section class="question">
   <h1 class="question__topic">{{ topic_label }}</h1>
   <p class="question__prompt">{{ question.prompt }}</p>
 
@@ -18,22 +18,26 @@
     {% with block=block %}{% include "_code_block.html" %}{% endwith %}
   {% endfor %}
 
-  <div class="locked-chip-row">
-    <div class="chip-row" style="grid-template-columns: 120px;">
-      {% with chip_number=locked_confidence,
-              chip_label=chip_labels[locked_confidence-1],
-              chip_field_name="confidence-display",
-              checked=True,
-              locked=True %}
-        {% include "_chip.html" %}
-      {% endwith %}
-    </div>
-    <span class="locked-chip-row__msg">locked at {{ locked_confidence }} · {{ chip_labels[locked_confidence-1] }}</span>
-  </div>
-
   <form hx-post="/session/{{ session_id }}/question/{{ question.id }}/submit"
         hx-target="body" hx-swap="outerHTML transition:true"
         class="question__form">
+    <fieldset class="chip-fieldset">
+      <legend class="chip-fieldset__legend">How confident are you?</legend>
+      <p class="kbd-hint">
+        Press <kbd>1</kbd>–<kbd>5</kbd> for confidence · <kbd>Enter</kbd> to submit
+      </p>
+      <div class="chip-row" role="radiogroup" aria-label="Confidence rating, 1 lowest to 5 highest">
+        {% for n in range(1, 6) %}
+          {% with chip_number=n,
+                  chip_label=chip_labels[n-1],
+                  chip_field_name="confidence",
+                  checked=False %}
+            {% include "_chip.html" %}
+          {% endwith %}
+        {% endfor %}
+      </div>
+    </fieldset>
+
     {% if question.type == "mc" %}
       <fieldset class="answer-fieldset">
         <legend class="answer-fieldset__legend">Pick the best answer</legend>
@@ -59,36 +63,40 @@
         </div>
       </fieldset>
     {% endif %}
+
     <button type="submit" id="submit-btn" disabled>Submit answer</button>
   </form>
 </section>
+
 <script>
   (function () {
-    var form = document.querySelector("form.question__form");
+    var form = document.querySelector(".question__form");
     if (!form) return;
     var btn = form.querySelector("#submit-btn");
 
-    function anyChecked() {
-      return form.querySelectorAll('input[name="choice"]:checked').length > 0;
+    function ready() {
+      var conf = form.querySelector("input[name='confidence']:checked");
+      var ans = form.querySelectorAll("input[name='choice']:checked");
+      return !!conf && ans.length > 0;
     }
-    function refresh() { if (btn) btn.disabled = !anyChecked(); }
+    function refresh() { if (btn) btn.disabled = !ready(); }
     form.addEventListener("change", refresh);
     refresh();
 
     form.addEventListener("htmx:beforeRequest", function () {
       var checked = form.querySelectorAll('input[name="choice"]:checked');
-      if (!checked.length) return;
       checked.forEach(function (inp) {
         var lbl = inp.closest(".answer-option");
         if (lbl) lbl.classList.add("flash--good");
       });
     });
 
-    // After htmx body-swap, focus the first choice so the keyboard user can
-    // move with arrows / space without tabbing through the page header.
-    var firstChoice = form.querySelector('input[name="choice"]');
-    if (firstChoice && typeof firstChoice.focus === "function") {
-      setTimeout(function () { firstChoice.focus({ preventScroll: true }); }, 60);
+    // Focus the first confidence chip's hidden radio. The :focus-within rule on
+    // .chip shows the focus ring. autofocus= would no-op because htmx body-swaps
+    // skip the autofocus heuristic.
+    var firstInput = form.querySelector("input[name='confidence']");
+    if (firstInput && typeof firstInput.focus === "function") {
+      setTimeout(function () { firstInput.focus({ preventScroll: true }); }, 60);
     }
   })();
 </script>

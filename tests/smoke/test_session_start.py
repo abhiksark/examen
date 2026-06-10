@@ -19,19 +19,20 @@ def client_and_db(tmp_path: Path) -> tuple[TestClient, Path]:
     return TestClient(app), db_path
 
 
-def test_session_start_creates_session_and_returns_stage1(
+def test_session_start_creates_session_and_returns_question_screen(
     client_and_db: tuple[TestClient, Path],
 ) -> None:
     client, _ = client_and_db
     r = client.post("/session/start")
     assert r.status_code == 200
     html = r.text
-    # Stage 1 shows question prompt and confidence slider but NO answer options
+    # Merged single-screen flow: confidence chips, answer options, and a
+    # disabled-until-both-picked submit button must all be on this page.
     assert "How confident" in html
-    assert "Continue" in html
-    # MC option text must NOT appear yet (defense-in-depth)
-    assert "Returns None" not in html
-    assert "Raises TokenExpiredError" not in html
+    assert "Submit answer" in html
+    assert 'id="submit-btn" disabled' in html
+    assert 'name="confidence"' in html
+    assert 'name="choice"' in html
 
 
 def test_session_start_persists_session_row(client_and_db: tuple[TestClient, Path]) -> None:

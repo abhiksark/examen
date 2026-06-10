@@ -97,6 +97,26 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Narrow-viewport adjustments                                         */
+/* ------------------------------------------------------------------ */
+@media (max-width: 600px) {
+  .examen-root { padding: var(--space-6) var(--space-3) var(--space-6); }
+  h1 { font-size: 1.25rem; }
+  h2 { font-size: 1rem; }
+}
+@media (max-width: 420px) {
+  .examen-root { padding: var(--space-4) var(--space-3) var(--space-4); }
+  .chip { min-height: 64px; padding: var(--space-1); }
+  .chip__num { font-size: 16px; }
+  .chip__word { font-size: 10px; }
+  /* Heatmap label column eats too much width on a phone; let it shrink. */
+  .heatmap__grid, .heatmap__xaxis {
+    grid-template-columns: 60px repeat(5, 1fr);
+  }
+  .heatmap__topic { min-width: 28px; height: 24px; padding: 0 var(--space-1); }
+}
+
 /* Components added in later phases. */
 
 /* ------------------------------------------------------------------ */
@@ -149,7 +169,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
-.chip:hover:not(.chip--locked) { border-color: var(--muted); }
+.chip:hover { border-color: var(--muted); }
 
 .chip--on, .chip[aria-pressed="true"] {
   background: var(--fg);
@@ -158,8 +178,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .chip--on .chip__num, .chip--on .chip__word,
 .chip[aria-pressed="true"] .chip__num,
 .chip[aria-pressed="true"] .chip__word { color: var(--bg); }
-
-.chip--locked { cursor: default; opacity: 0.95; }
 
 .chip__input {
   position: absolute;
@@ -468,14 +486,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 @media (max-width: 480px) {
   .kbd-hint { display: none; }
 }
-
-.locked-chip-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-.locked-chip-row__msg { font-size: 12px; color: var(--muted); }
 
 /* ------------------------------------------------------------------ */
 /* Answer options                                                      */

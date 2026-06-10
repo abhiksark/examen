@@ -10,9 +10,10 @@
 
 I launched a small Python tool on Product Hunt last week. It's called
 Examen, and it runs a 5-question quiz on your own codebase — your own
-recent commits, the code your AI assistant wrote yesterday — and forces
-you to rate your confidence before you see the answer. The chip locks.
-Then the code is revealed. Then you answer.
+recent commits, the code your AI assistant wrote yesterday — and asks
+you to rate your confidence on the same screen as your answer. One
+form, two inputs, submitted together. The confidence chip goes on
+the record at the same instant your answer does.
 
 The most surprising part of the launch wasn't how I did. It was what
 users said about *themselves*.
@@ -26,14 +27,11 @@ work on superforecasters is the canonical reference. People who get
 50% right and *know* they're at 50% are vastly more useful than people
 who get 70% right and claim certainty on everything.
 
-Examen takes that into software comprehension. It runs in two stages
-per question:
-
-1. **Confidence first.** You see the question. You pick one of five chips:
-   *no idea / guessing / could be wrong / pretty sure / certain*. The chip
-   locks.
-2. **Code second.** Only now do you see the actual code involved. You
-   pick your answer. The chip is already pinned — you can't walk it back.
+Examen takes that into software comprehension. Each question is one screen:
+the question, the code, the answer options, and five confidence chips —
+*no idea / guessing / could be wrong / pretty sure / certain*. You submit a
+confidence chip and an answer together. Once you click submit and the next
+question loads, you can't go back and edit your guess.
 
 The output is not "you got 7/10." The output is a 3×5 heatmap: confidence
 on the Y axis, correctness on the X. Top-right is good — confident and
