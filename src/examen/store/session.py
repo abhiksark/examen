@@ -6,7 +6,6 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
 
 
 def _now_iso() -> str:
@@ -102,32 +101,3 @@ def finalize_session(
         "WHERE repo_id = (SELECT repo_id FROM session WHERE session_id = ?)",
         (_now_iso(), session_id),
     )
-
-
-def list_sessions_for_repo(
-    conn: sqlite3.Connection,
-    *,
-    repo_id: int,
-) -> list[dict[str, Any]]:
-    cur = conn.execute(
-        "SELECT * FROM session WHERE repo_id = ? ORDER BY started_at DESC",
-        (repo_id,),
-    )
-    cols = [d[0] for d in cur.description]
-    return [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
-
-
-def load_in_progress_session(
-    conn: sqlite3.Connection,
-    *,
-    session_id: str,
-) -> dict[str, Any] | None:
-    cur = conn.execute(
-        "SELECT * FROM session WHERE session_id = ? AND completed_at IS NULL",
-        (session_id,),
-    )
-    row = cur.fetchone()
-    if row is None:
-        return None
-    cols = [d[0] for d in cur.description]
-    return dict(zip(cols, row, strict=False))

@@ -1,5 +1,5 @@
 # tests/unit/test_store_repo_session.py
-"""Tests for repo and session CRUD."""
+"""Tests for repo and session CRUD plus the CLI read queries."""
 
 import sqlite3
 from datetime import UTC, datetime
@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from examen.store import queries
 from examen.store.repo import upsert_repo
 from examen.store.schema import open_db
 from examen.store.session import (
@@ -15,8 +16,6 @@ from examen.store.session import (
     finalize_session,
     insert_answer,
     insert_session,
-    list_sessions_for_repo,
-    load_in_progress_session,
 )
 
 
@@ -49,9 +48,9 @@ def test_insert_and_list_session(tmp_path: Path) -> None:
         codegraph_version="2.3.3",
         generated_at=datetime.now(UTC).isoformat(),
     ))
-    sessions = list_sessions_for_repo(conn, repo_id=repo.repo_id)
+    sessions = queries.recent_sessions(conn, repo_id=repo.repo_id, limit=20)
     assert len(sessions) == 1
-    assert sessions[0]["session_id"] == "s1"
+    assert sessions[0][0] == "s1"  # session_id
 
 
 def test_insert_answer_and_finalize(tmp_path: Path) -> None:
@@ -77,34 +76,33 @@ def test_insert_answer_and_finalize(tmp_path: Path) -> None:
     ))
     finalize_session(conn, session_id="s1", total_questions_shown=1,
                     overall_score=0.9375, overall_calibration=-0.25)
-    s = list_sessions_for_repo(conn, repo_id=repo.repo_id)[0]
-    assert s["completed_at"] is not None
-    assert s["overall_score"] == pytest.approx(0.9375)
+    s = queries.recent_sessions(conn, repo_id=repo.repo_id, limit=20)[0]
+    _, _, completed_at, overall_score, _, _ = s
+    assert completed_at is not None
+    assert overall_score == pytest.approx(0.9375)
 
 
-def test_load_in_progress_returns_none_when_completed(tmp_path: Path) -> None:
+def test_repo_by_path_found_and_missing(tmp_path: Path) -> None:
     conn = _conn(tmp_path)
-    repo = upsert_repo(conn, canonical_path="/f", display_name="f")
+    repo = upsert_repo(conn, canonical_path="/foo", display_name="foo")
+    assert queries.repo_by_path(conn, "/foo") == (repo.repo_id, "foo")
+    assert queries.repo_by_path(conn, "/nope") is None
+
+
+def test_prune_queries_delete_dependents(tmp_path: Path) -> None:
+    conn = _conn(tmp_path)
+    repo = upsert_repo(conn, canonical_path="/foo", display_name="foo")
     insert_session(conn, SessionRecord(
-        session_id="s1", repo_id=repo.repo_id, commit_sha="c",
+        session_id="old", repo_id=repo.repo_id, commit_sha="c",
         branch=None, mode_kind="diff", mode_params_json="{}",
         artifact_path="/tmp/q.json", generator_model="m", codegraph_version="v",
-        generated_at="2026-05-17T10:00:00Z",
+        generated_at="2020-01-01T00:00:00Z",
     ))
-    finalize_session(conn, session_id="s1", total_questions_shown=0,
+    finalize_session(conn, session_id="old", total_questions_shown=0,
                     overall_score=0.0, overall_calibration=0.0)
-    assert load_in_progress_session(conn, session_id="s1") is None
-
-
-def test_load_in_progress_returns_session_when_incomplete(tmp_path: Path) -> None:
-    conn = _conn(tmp_path)
-    repo = upsert_repo(conn, canonical_path="/f", display_name="f")
-    insert_session(conn, SessionRecord(
-        session_id="s2", repo_id=repo.repo_id, commit_sha="c",
-        branch=None, mode_kind="diff", mode_params_json="{}",
-        artifact_path="/tmp/q.json", generator_model="m", codegraph_version="v",
-        generated_at="2026-05-17T10:00:00Z",
-    ))
-    s = load_in_progress_session(conn, session_id="s2")
-    assert s is not None
-    assert s["session_id"] == "s2"
+    ids = queries.completed_sessions_before(conn, cutoff_iso="2999-01-01T00:00:00")
+    assert ids == ["old"]
+    queries.delete_sessions(conn, ids)
+    assert queries.recent_sessions(conn, repo_id=repo.repo_id, limit=20) == []
+    # Empty list is a no-op, not an error.
+    queries.delete_sessions(conn, [])
