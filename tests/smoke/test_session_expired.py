@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import examen.serve as serve_mod
 from examen.serve import build_app
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "example_quiz_small.json"
@@ -34,9 +33,7 @@ def test_submit_after_restart_shows_expired_page(client: TestClient) -> None:
     sid, qid = m.group(1), m.group(2)
 
     # Simulate a server restart: in-memory session state is gone.
-    serve_mod._SESSION_STATES.clear()
-    serve_mod._SESSION_POOLS.clear()
-    serve_mod._SESSION_CURRENT.clear()
+    client.app.state.sessions.clear()  # type: ignore[attr-defined]
 
     r = client.post(
         f"/session/{sid}/question/{qid}/submit",

@@ -1,11 +1,11 @@
-# tests/unit/test_topic_verdict.py
+# tests/unit/testtopic_verdict.py
 """Tests for the topic verdict microcopy lookup."""
 
 from __future__ import annotations
 
 import pytest
 
-from examen.serve import _topic_verdict
+from examen.viewmodel import topic_verdict
 
 
 @pytest.mark.parametrize(
@@ -20,6 +20,6 @@ from examen.serve import _topic_verdict
         (0.55, 0.00, "Mixed signal"),
     ],
 )
-def test_topic_verdict_branches(score: float, cal: float, expected_substr: str) -> None:
-    out = _topic_verdict(score=score, calibration=cal, floor=2)
+def testtopic_verdict_branches(score: float, cal: float, expected_substr: str) -> None:
+    out = topic_verdict(score=score, calibration=cal, floor=2)
     assert expected_substr.lower() in out.lower()

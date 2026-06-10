@@ -1,12 +1,16 @@
 # src/examen/serve.py
-"""FastAPI app for the Examen quiz runner."""
+"""FastAPI app for the Examen quiz runner.
+
+Routing and request orchestration only. The moving parts live in focused
+modules: examen.codeview (file slicing + highlighting), examen.viewmodel
+(verdicts, heatmap bins, beads), examen.sessions (live-session registry),
+examen.adaptive (the loop), examen.store (SQLite).
+"""
 
 from __future__ import annotations
 
-import html
 import json
 import os
-import re
 import sqlite3
 import uuid
 from datetime import UTC, datetime
@@ -33,6 +37,8 @@ from examen.adaptive.scoring import (
     miscalibration_delta,
 )
 from examen.artifact.loader import load_artifact
+from examen.codeview import build_code_blocks
+from examen.sessions import SessionRegistry
 from examen.store.repo import upsert_repo
 from examen.store.schema import open_db as _open_db_file
 from examen.store.session import (
@@ -43,17 +49,12 @@ from examen.store.session import (
     insert_session,
 )
 from examen.store.topic import resolve_topic
-
-# In-memory session state cache (keyed by session_id).
-# Single-process, single-user; lost on restart (which is fine for v1 — resume
-# rebuilds state from the answer table).
-_SESSION_STATES: dict[str, SessionState] = {}
-_SESSION_POOLS: dict[str, QuestionPool] = {}
-# question_id currently on screen per session; lets a duplicate submit
-# (double-click, network retry) re-render the same screen instead of 500ing.
-_SESSION_CURRENT: dict[str, str] = {}
-
-CHIP_LABELS = ["no idea", "guessing", "could be wrong", "pretty sure", "certain"]
+from examen.viewmodel import (
+    CHIP_LABELS,
+    build_beads,
+    heatmap_grid,
+    topic_verdict,
+)
 
 
 def _question_pool_from_artifact(artifact: dict) -> QuestionPool:  # type: ignore[type-arg]
@@ -87,213 +88,12 @@ def _grade(question: dict, choices: list[str]) -> float:  # type: ignore[type-ar
     return 0.0
 
 
-def _parse_lines_spec(spec: str) -> list[tuple[int, int]]:
-    """Parse a lines spec like '38', '38-48', '38,55-60'.
-
-    Returns a list of (start, end) inclusive ranges (1-indexed).
-    Returns [] if the spec is unparseable; callers treat empty as
-    'show the whole file with a note'.
-    """
-    if not spec or not spec.strip():
-        return []
-    out: list[tuple[int, int]] = []
-    for part in spec.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "-" in part:
-            lo_s, hi_s = part.split("-", 1)
-            try:
-                lo, hi = int(lo_s.strip()), int(hi_s.strip())
-            except ValueError:
-                return []
-            out.append((lo, hi))
-        else:
-            try:
-                n = int(part)
-            except ValueError:
-                return []
-            out.append((n, n))
-    return out
-
-
-def _load_code_context(repo_root: Path, file_ref: dict) -> str:  # type: ignore[type-arg]
-    """Load and slice file contents per the artifact's file ref.
-
-    file_ref is {"path": str, "lines": str}. Failures degrade to a parenthesized
-    note rather than raising; the runner should never 500 because the user moved
-    the runner to a different machine than where the artifact was generated.
-    """
-    rel: str = file_ref["path"]
-    spec: str = file_ref.get("lines", "")
-
-    try:
-        candidate = (repo_root / rel).resolve()
-        repo_resolved = repo_root.resolve()
-        candidate.relative_to(repo_resolved)
-    except (ValueError, OSError):
-        return "(invalid path)"
-
-    if not candidate.is_file():
-        return f"(file not available at {rel})"
-
-    text = candidate.read_text(encoding="utf-8", errors="replace")
-    lines = text.splitlines()
-
-    ranges = _parse_lines_spec(spec)
-    if not ranges:
-        return text.rstrip("\n") + f"\n\n(unparseable line spec: {spec})"
-
-    chunks: list[str] = []
-    truncated = False
-    for lo, hi in ranges:
-        clipped_hi = min(hi, len(lines))
-        if clipped_hi < hi:
-            truncated = True
-        if lo < 1 or lo > len(lines):
-            continue
-        chunks.append("\n".join(lines[lo - 1 : clipped_hi]))
-
-    result = "\n".join(chunks) if chunks else ""
-    if truncated:
-        result += "\n(truncated)"
-    return result
-
-
-_PY_KEYWORDS = (
-    "def class if elif else return raise try except finally "
-    "for while import from as with yield lambda pass break continue "
-    "in is not and or None True False async await global nonlocal"
-).split()
-_PY_KEYWORD_RE = re.compile(r"\b(" + "|".join(_PY_KEYWORDS) + r")\b")
-_PY_STRING_RE = re.compile(r"('''.*?'''|\"\"\".*?\"\"\"|\".*?\"|'.*?')", re.DOTALL)
-_PY_COMMENT_RE = re.compile(r"(#[^\n]*)")
-
-
-def _highlight_python(src: str) -> str:
-    """Light regex-based Python syntax wrapping.
-
-    Wraps keywords in <b>, comments in <i class="cm">, and string literals in
-    <span class="str">. HTML-escapes the input first so any markup inside the
-    source becomes safe entities before our wrappers go in.
-
-    Not a real tokenizer: doesn't handle f-string expressions or nested quoting
-    perfectly. Acceptable — this is visual emphasis, not parsing. Failure mode
-    is wrong emphasis, never wrong rendering.
-    """
-    if not src:
-        return ""
-    # quote=False keeps ' and " as-is so the string regex can match them;
-    # < and > are still escaped, which is the safety-critical part.
-    escaped = html.escape(src, quote=False)
-    # Order matters: strings first (so keywords inside strings don't get
-    # wrapped), then comments, then keywords on what's left.
-    escaped = _PY_STRING_RE.sub(r'<span class="str">\1</span>', escaped)
-    escaped = _PY_COMMENT_RE.sub(r'<i class="cm">\1</i>', escaped)
-    # Apply keyword wrapping only to segments OUTSIDE existing tags, so we
-    # don't accidentally bold the word 'class' that lives inside the attribute
-    # of a <span class="str"> wrapper we just inserted.
-    parts = re.split(r"(<[^>]+>)", escaped)
-    for i, part in enumerate(parts):
-        if not part.startswith("<"):
-            parts[i] = _PY_KEYWORD_RE.sub(r"<b>\1</b>", part)
-    return "".join(parts)
-
-
-def _build_code_blocks(repo_root: Path, files: list[dict]) -> list[dict]:  # type: ignore[type-arg]
-    out: list[dict] = []  # type: ignore[type-arg]
-    for f in files:
-        raw = _load_code_context(repo_root, f)
-        # Use the lowest start line if parseable, else fall back to 1.
-        ranges = _parse_lines_spec(f.get("lines", ""))
-        start = ranges[0][0] if ranges else 1
-        lines_label = f.get("lines", "")
-        filename = f"{f['path']}:{lines_label}" if lines_label else f["path"]
-        # If raw came back as a degradation note (starts with '(') just html-escape it.
-        if raw.startswith("("):
-            highlighted = html.escape(raw)
-        else:
-            highlighted = _highlight_python(raw) if f["path"].endswith(".py") else html.escape(raw)
-        out.append({
-            "filename": filename,
-            "lineno_start": start,
-            "highlighted_html": highlighted,
-        })
-    return out
-
-
-def _build_beads(state: SessionState, qnum: int) -> list[dict]:  # type: ignore[type-arg]
-    total = max(qnum, state.questions_answered + state.budget_remaining)
-    out: list[dict] = []  # type: ignore[type-arg]
-    for i in range(1, total + 1):
-        if i < qnum:
-            st = "past"
-        elif i == qnum:
-            st = "current"
-        else:
-            st = "future"
-        out.append({"state": st, "kind": "baseline"})
-    return out
-
-
-def _topic_verdict(*, score: float, calibration: float, floor: int) -> str:
-    """One-line verdict for a topic on the results screen.
-
-    First match wins. Drives the topic-card microcopy. The phrasing is
-    deliberately verbatim and slightly opinionated — this is the moment the
-    tool earns its name.
-    """
-    if score >= 0.8 and abs(calibration) <= 0.1:
-        return "You knew it, and you knew you knew it. Solid."
-    if score >= 0.6 and calibration <= -0.2:
-        return "Got most right, but more confident than warranted."
-    if score < 0.5 and calibration <= -0.2:
-        return "You were confidently wrong here. Worth re-reading the recent diff."
-    if score < 0.5 and calibration >= 0.0:
-        return "Calibrated — you said you weren't sure, and you weren't."
-    if score >= 0.6 and calibration >= 0.1:
-        return "Got it right, mostly when you committed. Some hesitation."
-    return "Mixed signal. Worth a second pass when you have time."
-
-
-def _conf_band(avg_conf: float) -> str:
-    if avg_conf >= 3.5:
-        return "very_sure"
-    if avg_conf >= 2.5:
-        return "somewhat"
-    return "unsure"
-
-
-def _score_bucket(score: float) -> int:
-    """Bin score in [0,1] into 0..4."""
-    # Treat 1.0 as the top bucket (not its own out-of-range bin).
-    if score >= 1.0:
-        return 4
-    if score < 0.0:
-        return 0
-    return int(score * 5)
-
-
-def _heatmap_grid(topics: list[dict]) -> dict[str, list[list[dict]]]:  # type: ignore[type-arg]
-    """Bin topics into a 3x5 grid: (confidence_band, correctness_bucket).
-
-    Topic dicts must carry `avg_confidence` (1–5 float) and `score` (0–1 float).
-    Returns an ordered dict keyed by confidence band (very_sure, somewhat,
-    unsure), each value a 5-element list of topic lists.
-    """
-    grid: dict[str, list[list[dict]]] = {  # type: ignore[type-arg]
-        "very_sure": [[] for _ in range(5)],
-        "somewhat": [[] for _ in range(5)],
-        "unsure": [[] for _ in range(5)],
-    }
-    for t in topics:
-        band = _conf_band(float(t["avg_confidence"]))
-        bucket = _score_bucket(float(t["score"]))
-        grid[band][bucket].append(t)
-    return grid
-
-
-def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None:  # type: ignore[type-arg]
+def _finalize(
+    conn: sqlite3.Connection,
+    session_id: str,
+    artifact: dict,  # type: ignore[type-arg]
+    state: SessionState,
+) -> None:
     """Compute aggregates from the answer table and write topic_session + session totals.
 
     Idempotent.
@@ -325,8 +125,6 @@ def _finalize(conn: sqlite3.Connection, session_id: str, artifact: dict) -> None
         """,
         (session_id,),
     ).fetchall()
-
-    state = _SESSION_STATES[session_id]
 
     for topic_id, qcount_t, t_score, t_calib in topic_rows:
         label_row = conn.execute(
@@ -417,6 +215,8 @@ def build_app(
         def open_db() -> sqlite3.Connection:
             return _open_db_file(_file_db_path)
 
+    sessions = SessionRegistry()
+    app.state.sessions = sessions
     app.state.artifact_path = artifact_path
     app.state.history_db_path = history_db_path
     app.state.db_url = db_url
@@ -462,8 +262,7 @@ def build_app(
         state = init_session_state(topic_ids=topic_ids, question_budget=question_budget)
         pool = _question_pool_from_artifact(artifact)
         session_id = f"{artifact['quiz_id']}-{uuid.uuid4().hex[:8]}"
-        _SESSION_STATES[session_id] = state
-        _SESSION_POOLS[session_id] = pool
+        sessions.create(session_id, state=state, pool=pool)
 
         conn = open_db()
         try:
@@ -504,7 +303,7 @@ def build_app(
         topic_label: str,
         state: SessionState,
     ):
-        _SESSION_CURRENT[session_id] = question["id"]
+        sessions.set_current(session_id, question["id"])
         return templates.TemplateResponse(
             request=request,
             name="question.html",
@@ -513,25 +312,18 @@ def build_app(
                 "session_id": session_id,
                 "topic_label": topic_label,
                 "qnum": qnum, "qtotal": qtotal,
-                "code_blocks": _build_code_blocks(
+                "code_blocks": build_code_blocks(
                     Path(app.state.artifact["repo"]["root"]),
                     question.get("context", {}).get("files", []),
                 ),
                 "chip_labels": CHIP_LABELS,
-                "beads": _build_beads(state, qnum),
+                "beads": build_beads(state, qnum),
             },
         )
 
     @app.post("/session/{session_id}/question/{question_id}/submit")
     async def submit_answer(session_id: str, question_id: str, request: Request):  # type: ignore[no-untyped-def]
-        # Adaptive state is in-memory only; a restart loses it. Degrade to a
-        # friendly page. 200 (not 4xx) so the htmx body-swap still happens.
-        if session_id not in _SESSION_STATES:
-            return templates.TemplateResponse(
-                request=request, name="session_expired.html", context={},
-            )
-
-        # Early exit if session is already finalized; reject duplicates.
+        # Early exit if session is already finalized; detect duplicates.
         conn_check = open_db()
         try:
             finished_row = conn_check.execute(
@@ -547,13 +339,21 @@ def build_app(
         finally:
             conn_check.close()
 
+        # Live state is in-memory only; a restart loses it. Degrade to a
+        # friendly page. 200 (not 4xx) so the htmx body-swap still happens.
+        if session_id not in sessions:
+            return templates.TemplateResponse(
+                request=request, name="session_expired.html", context={},
+            )
+
         if already_answered is not None:
             # Duplicate submit (double-click / retry). Idempotent: re-render
             # whatever question is currently on screen, record nothing.
-            current_qid = _SESSION_CURRENT[session_id]
+            current_qid = sessions.current(session_id)
             artifact = app.state.artifact
+            assert current_qid is not None  # set whenever a question rendered
             current_q = _find_question(artifact, current_qid)
-            state = _SESSION_STATES[session_id]
+            state = sessions.state(session_id)
             topic_label = next(
                 t["label"] for t in artifact["topics"]
                 if t["id"] == current_q["topic_id"]
@@ -612,7 +412,7 @@ def build_app(
             ))
 
             # Update in-memory adaptive state
-            state = _SESSION_STATES[session_id]
+            state = sessions.state(session_id)
             t_state = state.topics[question["topic_id"]]
             t_state.miscalib += weight * miscalib
             state.questions_answered += 1
@@ -624,12 +424,14 @@ def build_app(
 
             # Decide: next question or results?
             if is_session_complete(state):
-                _finalize(conn, session_id, app.state.artifact)
+                _finalize(conn, session_id, app.state.artifact, state)
+                sessions.discard(session_id)
                 return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
             try:
-                next_q = select_next_question(state, _SESSION_POOLS[session_id])
+                next_q = select_next_question(state, sessions.pool(session_id))
             except NoMoreQuestionsError:
-                _finalize(conn, session_id, app.state.artifact)
+                _finalize(conn, session_id, app.state.artifact, state)
+                sessions.discard(session_id)
                 return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
 
             state.asked_question_ids.add(next_q["id"])
@@ -683,14 +485,14 @@ def build_app(
                 if "/" in t["label"] else t["label"][:4]
             ).strip()
             t["avg_confidence"] = float(t.get("avg_confidence", 3.0))
-            t["verdict"] = _topic_verdict(
+            t["verdict"] = topic_verdict(
                 score=float(t["score"]),
                 calibration=float(t["calibration"]),
                 floor=int(t.get("floor") or 0),
             )
             t["warn"] = t["avg_confidence"] >= 3.5 and float(t["score"]) < 0.4
 
-        heatmap = _heatmap_grid(topics)
+        heatmap = heatmap_grid(topics)
         topics_sorted = sorted(topics, key=lambda x: x["score"])  # worst first
 
         return templates.TemplateResponse(
