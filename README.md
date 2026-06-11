@@ -32,7 +32,7 @@ included fixture).
 - [How it works](#how-it-works)
 - [CLI reference](#cli-reference)
 - [File locations](#file-locations)
-- [Known limitations (v0.1.0)](#known-limitations-v010)
+- [Known limitations (v0.2.0)](#known-limitations-v020)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
 - [Design docs](#design-docs)
@@ -56,8 +56,8 @@ examen serve tests/fixtures/example_quiz_small.json
 ```
 
 Your browser opens at `http://127.0.0.1:8780/start`. Click *Start quiz*, work
-through the 5 questions (each one asks for confidence 1–5 **before** showing
-the answer options), and end at a results screen with a topic heatmap and a
+through the 5 questions (each one takes your answer and a 1–5 confidence
+rating together), and end at a results screen with a topic heatmap and a
 calibration score.
 
 The fixture covers fictional auth/billing/api modules — the questions are
@@ -142,7 +142,7 @@ Two halves, one JSON contract between them.
 ┌─────────────────────────────────────────────────────────────────┐
 │  Runner     (Python, FastAPI + htmx + SQLite)                   │
 │  - `examen serve <quiz.json>` opens browser at localhost         │
-│  - Confidence committed BEFORE answer is revealed (server-locked)│
+│  - Confidence committed alongside the answer (server-locked)     │
 │  - Brier-style scoring: confident-and-wrong → 0.0, uncertain-    │
 │    and-wrong → 1.0 (perfectly calibrated honesty)                │
 │  - Two-channel heatmap: correctness × miscalibration            │
@@ -236,20 +236,18 @@ Nothing leaves your machine. The runner only binds `127.0.0.1`.
 
 ---
 
-## Known limitations (v0.1.0)
+## Known limitations (v0.2.0)
 
 Be honest with yourself before relying on this:
 
-- **Blast-radius drift detection is currently a false-positive machine.** The
-  runner queries `code-review-graph`'s SQLite for a `get_impact_radius` check;
-  the real schema doesn't have the table our query expects yet (see
-  `docs/codegraph-schema-notes.md`). The verifier currently returns "drift
-  detected" for every blast-radius question. The runner serves the baked
-  answer anyway — quizzes still work — but the "your code has changed since
-  this quiz was generated" warning is unreliable. Reconciliation is on the
-  v0.2.0 list.
-- **`predict_output` question type is not implemented.** Schema reserves it,
-  generator doesn't emit it. Lands in v0.2.0 alongside a real sandbox.
+- **No staleness detection.** The runner serves the artifact as-is and never
+  checks whether your code has changed since the quiz was generated. (The
+  v0.1.0 codegraph-backed drift check was removed in v0.2.0 — it flagged
+  every blast-radius question as drifted; see
+  `docs/codegraph-schema-notes.md`.) Regenerate the quiz after meaningful
+  changes.
+- **`predict_output` question type is not implemented.** The schema reserves
+  it; the generator doesn't emit it.
 - **Single-user, single-machine.** No multi-user, no team mode, no
   shared-history. The history db is local.
 - **No git rename detection.** If you rename `auth/` to `authentication/`,
@@ -270,7 +268,7 @@ git clone <this-repo> examen && cd examen
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-# Run the test suite (97 tests, ~0.3s)
+# Run the test suite (146 tests)
 pytest
 
 # Type checking
@@ -289,12 +287,14 @@ Project layout:
 ```
 src/examen/
 ├── adaptive/      # scoring + state machine
-├── artifact/      # JSON schema, loader, verifier
-├── codegraph/     # read-only wrapper around code-review-graph
+├── artifact/      # JSON schema, loader, typed artifact structures
 ├── store/         # SQLite store (migrations, repos, sessions, topics)
 ├── static/        # vendored htmx + CSS
 ├── templates/     # Jinja2 templates for the 4 screens
 ├── cli.py         # Click CLI
+├── codeview.py    # code-context loading + syntax highlighting
+├── sessions.py    # in-memory live-session registry
+├── viewmodel.py   # results/heatmap view models
 └── serve.py       # FastAPI app
 
 skill/examen/      # Claude Code skill bundle (markdown prompts)
@@ -346,7 +346,8 @@ launching uvicorn so you can see it regardless.
 The full design is in `docs/superpowers/specs/2026-05-17-examen-design.md`
 (~800 lines). The phased implementation plan is in
 `docs/superpowers/plans/2026-05-17-examen-implementation.md` (~5000 lines).
-Codegraph integration notes: `docs/codegraph-schema-notes.md`.
+Historical codegraph integration notes (integration removed in v0.2.0):
+`docs/codegraph-schema-notes.md`.
 
 ---
 

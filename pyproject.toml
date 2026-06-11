@@ -17,7 +17,6 @@ dependencies = [
   "click >= 8.1",
   "pydantic >= 2.9",
   "jsonschema >= 4.23",
-  "code-review-graph >= 2.3",
   "python-multipart >= 0.0.9",
 ]
 
