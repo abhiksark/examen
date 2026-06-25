@@ -1,33 +1,50 @@
 # Changelog
 
-## Launched on Product Hunt
+## [0.2.0] — 2026-06-25
 
-- Examen launched publicly on Product Hunt on YYYY-MM-DD.
-  See `docs/superpowers/specs/2026-05-17-product-hunt-launch-design.md`
-  for the launch plan and `docs/superpowers/retros/<date>-ph-launch-retro.md`
-  for the post-mortem (once filled in).
-
-## [0.2.0] — 2026-05-17
+### Added
+- `examen validate <artifact>`: check an artifact against the schema,
+  version, and topic cross-references without serving it. Catches bad
+  generator output before you sit down to a quiz.
+- `examen revise --repo PATH`: surface a repo's weakest topics from history
+  and print a ready-to-paste Claude Code command to re-quiz them. The
+  results screen shows the same call to action. Closes the retention loop;
+  the runner stays LLM-free.
+- Friendly "session expired" page for any lost/stale/restarted session,
+  served with 200 so the htmx swap still happens.
 
 ### Changed
 - Runner UI rewritten: light + dark themes, labeled confidence chips,
-  stacked code-then-confidence layout, fade-through stage transitions,
-  bead-row progress, two-channel heatmap on results.
-- Code context is now actually loaded from the repo and rendered with
-  light syntax highlighting (Python only).
-- Keyboard shortcuts: 1-5 selects confidence chip, Enter advances.
+  fade-through stage transitions, bead-row progress, two-channel heatmap.
+- Confidence is now rated alongside the answer on a single screen (was a
+  two-stage confidence-then-answer flow).
+- Code context is loaded from the repo and rendered with light Python
+  syntax highlighting.
+- Keyboard: 1-5 selects a confidence chip, Enter submits.
+- Type checking migrated from mypy to ty.
 
-### Added
-- `_load_code_context`, `_highlight_python`, `_topic_verdict`,
-  `_heatmap_grid` helpers in `serve.py`.
-- `theme-bootstrap.js` (no-FOUC theme hydration), `keyboard.js`.
-- Component partials: `_chip.html`, `_bead_row.html`, `_code_block.html`,
-  `_heatmap.html`, `_topic_card.html`, `_theme_toggle.html`.
+### Fixed
+- `examen skill install` works from a PyPI wheel — the skill bundle is now
+  packaged (it was previously absent, so install failed for pip users).
+- `examen --version` reads from package metadata (was a hardcoded `0.1.0`
+  that had drifted from the real version).
+- `make dist` builds cleanly: portable interpreter, the build venv is
+  gitignored out of the sdist, and the duplicate wheel force-include is
+  gone.
+- Per-topic results verdict no longer reads the calibration sign backwards.
+- Stale or forged question/results links degrade to the expired page
+  instead of returning 4xx/5xx.
 
 ### Internal
-- 41 new test functions across `tests/unit/` (code context, syntax,
-  verdict, heatmap binning) and `tests/smoke/` (per-screen HTML
-  contracts).
+- `serve.py` reduced to routing; logic split into `codeview`, `viewmodel`,
+  and `sessions` modules. Artifact is statically typed (TypedDict mirror of
+  `schema.json`); all SQL lives in the store layer; the live-session
+  registry is bounded. 160 tests; ty and ruff clean.
+
+### Removed
+- Dead `code-review-graph` runtime dependency and the speculative codegraph
+  client / artifact drift-check verifier (see
+  `docs/codegraph-schema-notes.md`).
 
 ## [0.1.0] — 2026-05-17
 
