@@ -12,6 +12,7 @@ from examen.adaptive.loop import (
     on_wrong,
     select_next_question,
 )
+from examen.artifact.types import Question
 
 
 def test_init_session_state_basic() -> None:
@@ -155,7 +156,7 @@ def test_on_wrong_during_drill_exits_at_level_1() -> None:
     assert t.drilling is False        # exited at level 1
 
 
-def _q(qid: str, topic: str, difficulty: int, is_drill: bool = False) -> dict[str, object]:
+def _q(qid: str, topic: str, difficulty: int, is_drill: bool = False) -> Question:
     return {
         "id": qid, "topic_id": topic, "difficulty": difficulty,
         "is_drill": is_drill, "type": "mc", "weight": 1.0,

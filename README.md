@@ -271,8 +271,8 @@ pip install -e ".[dev]"
 # Run the test suite (146 tests)
 pytest
 
-# Type checking
-mypy src/examen
+# Type checking (ty — checks src + tests)
+ty check
 
 # Lint
 ruff check .
@@ -303,7 +303,7 @@ docs/              # design spec, implementation plan, codegraph notes
 ```
 
 Conventions: every Python file starts with a `# path/to/file.py` comment;
-strict mypy; Google Python Style; no Claude attribution in commits.
+ty type checking; Google Python Style; no Claude attribution in commits.
 
 ---
 

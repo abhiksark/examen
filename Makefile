@@ -1,9 +1,12 @@
 # Makefile
 
-.PHONY: test sync-schema sync-example check dist publish dist-clean deploy smoke
+.PHONY: test typecheck sync-schema sync-example check dist publish dist-clean deploy smoke
 
 test:
 	.venv/bin/pytest
+
+typecheck:
+	.venv/bin/ty check
 
 sync-schema:
 	cp src/examen/artifact/schema.json skill/examen/artifact-schema.json
@@ -11,7 +14,7 @@ sync-schema:
 sync-example:
 	cp tests/fixtures/example_quiz_small.json skill/examen/examples/example_quiz.json
 
-check: sync-schema sync-example test
+check: sync-schema sync-example typecheck test
 
 # --- Launch targets ---------------------------------------------------------
 

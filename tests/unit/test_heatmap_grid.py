@@ -1,4 +1,4 @@
-# tests/unit/testheatmap_grid.py
+# tests/unit/test_heatmap_grid.py
 """Tests for the 3x5 heatmap bin function."""
 
 from __future__ import annotations
@@ -6,7 +6,7 @@ from __future__ import annotations
 from examen.viewmodel import heatmap_grid
 
 
-def _topic(label: str, conf: float, score: float, cal: float) -> dict:  # type: ignore[type-arg]
+def _topic(label: str, conf: float, score: float, cal: float) -> dict[str, object]:
     return {
         "id": label.replace("/", "_"),
         "label": label,

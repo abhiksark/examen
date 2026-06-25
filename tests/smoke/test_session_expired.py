@@ -33,7 +33,7 @@ def test_submit_after_restart_shows_expired_page(client: TestClient) -> None:
     sid, qid = m.group(1), m.group(2)
 
     # Simulate a server restart: in-memory session state is gone.
-    client.app.state.sessions.clear()  # type: ignore[attr-defined]
+    client.app.state.sessions.clear()  # type: ignore
 
     r = client.post(
         f"/session/{sid}/question/{qid}/submit",
