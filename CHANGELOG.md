@@ -38,6 +38,11 @@
 - Per-topic results verdict no longer reads the calibration sign backwards.
 - Stale or forged question/results links degrade to the expired page
   instead of returning 4xx/5xx.
+- `examen serve` gained `--host` (default `127.0.0.1`). The hosted-demo
+  Dockerfile passed `--host 0.0.0.0`, which the CLI did not accept and the
+  server hard-bound to localhost — so the container would have crashed on
+  startup or been unreachable behind the Fly proxy. The demo can now bind a
+  container-reachable address.
 
 ### Internal
 - `serve.py` reduced to routing; logic split into `codeview`, `viewmodel`,

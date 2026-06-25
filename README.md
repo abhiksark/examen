@@ -181,10 +181,12 @@ but were wildly overconfident gets flagged with a ⚠.
 ## CLI reference
 
 ```
-examen serve <artifact> [--port N] [--history-db PATH] [--no-browser]
+examen serve <artifact> [--port N] [--host ADDR] [--history-db PATH] [--no-browser]
 ```
 Open the quiz UI in a browser for a given artifact. Default port `8780`;
 picks the next free port if taken. `--no-browser` is useful for SSH/headless.
+`--host` defaults to `127.0.0.1` (local-only); pass `0.0.0.0` to expose on all
+interfaces, e.g. inside a container.
 
 ```
 examen validate <artifact>

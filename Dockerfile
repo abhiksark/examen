@@ -14,4 +14,4 @@ EXPOSE 8080
 ENV EXAMEN_DEMO_MODE=1
 
 CMD ["examen", "serve", "/app/quiz.json", \
-     "--host", "0.0.0.0", "--port", "8080", "--ephemeral"]
+     "--host", "0.0.0.0", "--port", "8080", "--ephemeral", "--no-browser"]

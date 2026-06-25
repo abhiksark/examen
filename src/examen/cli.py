@@ -30,15 +30,15 @@ _history_db_option = click.option(
 )
 
 
-def _pick_port(preferred: int) -> int:
-    """Bind preferred; if taken, return next free."""
+def _pick_port(preferred: int, host: str = "127.0.0.1") -> int:
+    """Bind preferred on host; if taken, return next free."""
     try:
         with socket.socket() as s:
-            s.bind(("127.0.0.1", preferred))
+            s.bind((host, preferred))
             return preferred
     except OSError:
         with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
+            s.bind((host, 0))
             return int(s.getsockname()[1])
 
 
@@ -51,6 +51,14 @@ def main() -> None:
 @main.command()
 @click.argument("artifact", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--port", default=8780, type=int, help="Port to bind (default 8780).")
+@click.option(
+    "--host",
+    default="127.0.0.1",
+    help=(
+        "Address to bind (default 127.0.0.1, local-only). Use 0.0.0.0 to expose "
+        "on all interfaces, e.g. inside a container."
+    ),
+)
 @_history_db_option
 @click.option("--no-browser", is_flag=True, help="Do not auto-open the browser.")
 @click.option(
@@ -62,13 +70,22 @@ def main() -> None:
         "Intended for hosted demos."
     ),
 )
-def serve(artifact: Path, port: int, history_db: Path, no_browser: bool, ephemeral: bool) -> None:
+def serve(
+    artifact: Path,
+    port: int,
+    host: str,
+    history_db: Path,
+    no_browser: bool,
+    ephemeral: bool,
+) -> None:
     """Open the quiz UI in a browser for ARTIFACT (a quiz JSON file)."""
-    chosen_port = _pick_port(port)
+    chosen_port = _pick_port(port, host)
     if chosen_port != port:
         click.echo(f"Port {port} taken, using {chosen_port}", err=True)
 
-    url = f"http://127.0.0.1:{chosen_port}/start"
+    # 0.0.0.0/:: aren't browseable addresses; point the user at localhost.
+    display_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    url = f"http://{display_host}:{chosen_port}/start"
     click.echo(f"Examen running at: {url}")
 
     if not no_browser:
@@ -80,7 +97,7 @@ def serve(artifact: Path, port: int, history_db: Path, no_browser: bool, ephemer
         history_db_path=None if ephemeral else history_db,
         ephemeral=ephemeral,
     )
-    uvicorn.run(app, host="127.0.0.1", port=chosen_port, log_level="info")
+    uvicorn.run(app, host=host, port=chosen_port, log_level="info")
 
 
 @main.command()
