@@ -20,7 +20,7 @@ check: sync-schema sync-example typecheck test
 
 # Build wheel + sdist into dist/. Used by `publish`.
 dist: dist-clean
-	python3.11 -m venv .venv-build
+	python3 -m venv .venv-build
 	.venv-build/bin/pip install --upgrade pip build twine
 	.venv-build/bin/python -m build
 	.venv-build/bin/twine check dist/*
