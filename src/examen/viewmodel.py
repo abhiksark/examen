@@ -36,6 +36,39 @@ def topic_verdict(*, score: float, calibration: float, floor: int) -> str:
     return "Mixed signal. Worth a second pass when you have time."
 
 
+_GRADE_CAPTION = {
+    "A": "You actually know your codebase.",
+    "B": "Solid, with a few blind spots.",
+    "C": "Shakier than you'd like to admit.",
+    "D": "You shipped code you don't fully understand.",
+    "F": "Be honest — you had no idea.",
+}
+
+
+def score_to_grade(score: float) -> str:
+    """Letter grade for an overall score in [0, 1]. Examen grades hard."""
+    if score >= 0.9:
+        return "A"
+    if score >= 0.8:
+        return "B"
+    if score >= 0.7:
+        return "C"
+    if score >= 0.6:
+        return "D"
+    return "F"
+
+
+def grade_caption(grade: str) -> str:
+    """One-line caption for a letter grade, in the tool's voice."""
+    return _GRADE_CAPTION.get(grade, "")
+
+
+def strip_path(label: str) -> str:
+    """Reduce a possibly path-like topic label to its leaf, so a shared card
+    never leaks a repo's directory structure."""
+    return label.rstrip("/").split("/")[-1] or label
+
+
 def conf_band(avg_conf: float) -> str:
     """Bin average confidence (1-5) into the heatmap's three Y-axis bands."""
     if avg_conf >= 3.5:

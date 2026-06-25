@@ -10,6 +10,10 @@
   and print a ready-to-paste Claude Code command to re-quiz them. The
   results screen shows the same call to action. Closes the retention loop;
   the runner stays LLM-free.
+- Shareable results card (`/session/{id}/card`, linked from the results
+  screen): a self-contained, screenshot-ready HTML card with a letter grade
+  and per-topic bars. File paths are stripped — it never leaks repo
+  structure.
 - Friendly "session expired" page for any lost/stale/restarted session,
   served with 200 so the htmx swap still happens.
 

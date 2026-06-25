@@ -56,7 +56,10 @@ from examen.store.topic import resolve_topic
 from examen.viewmodel import (
     CHIP_LABELS,
     build_beads,
+    grade_caption,
     heatmap_grid,
+    score_to_grade,
+    strip_path,
     topic_verdict,
 )
 
@@ -515,6 +518,48 @@ def build_app(
                 "heatmap": heatmap,
                 "repo_path": repo_path,
                 "demo_mode": app.state.demo_mode,
+                "session_id": session_id,
+            },
+        )
+
+    @app.get("/session/{session_id}/card")
+    async def share_card(session_id: str, request: Request) -> Response:
+        """Self-contained, screenshot-ready results card. File paths stripped."""
+        conn = open_db()
+        try:
+            row = conn.execute(
+                "SELECT total_questions_shown, overall_score, overall_calibration "
+                "FROM session WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if row is None:
+                return _expired(request)
+            qshown, overall_score, overall_calib = row
+            topic_rows = conn.execute(
+                "SELECT t.current_label, ts.topic_score "
+                "FROM topic_session ts JOIN topic t USING(topic_id) "
+                "WHERE ts.session_id = ? ORDER BY ts.topic_score",
+                (session_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        score = overall_score or 0.0
+        grade = score_to_grade(score)
+        topics = [
+            {"label": strip_path(label), "pct": round(float(tscore) * 100)}
+            for label, tscore in topic_rows
+        ]
+        return templates.TemplateResponse(
+            request=request,
+            name="card.html",
+            context={
+                "grade": grade,
+                "caption": grade_caption(grade),
+                "score_pct": round(score * 100),
+                "calibration": overall_calib or 0.0,
+                "qshown": qshown,
+                "topics": topics,
             },
         )
 

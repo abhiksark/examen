@@ -1,0 +1,91 @@
+{# src/examen/templates/card.html #}
+{#
+  Self-contained results card: no external CSS/JS, so it renders correctly when
+  saved and reopened offline or screenshotted for sharing. File paths are
+  stripped upstream — this card never shows a repo's structure.
+#}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Examen — Grade {{ grade }}</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      background: #0f1115;
+      color: #e8eaed;
+      font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; padding: 24px;
+    }
+    .card {
+      width: 100%; max-width: 440px;
+      background: #171a21; border: 1px solid #272b35; border-radius: 18px;
+      padding: 32px; text-align: center;
+    }
+    .wordmark {
+      font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase;
+      color: #8b93a1;
+    }
+    .grade {
+      font-size: 120px; font-weight: 800; line-height: 1; margin: 12px 0 4px;
+    }
+    .grade-A { color: #2ecc71; } .grade-B { color: #56c271; }
+    .grade-C { color: #f1c40f; } .grade-D { color: #e67e22; }
+    .grade-F { color: #e74c3c; }
+    .caption { font-size: 18px; color: #c6cad2; margin-bottom: 18px; }
+    .stats {
+      font-size: 13px; color: #8b93a1; margin-bottom: 24px;
+      border-top: 1px solid #272b35; border-bottom: 1px solid #272b35;
+      padding: 12px 0;
+    }
+    .topics { text-align: left; display: grid; gap: 10px; }
+    .topic { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
+    .topic__label { font-size: 14px; color: #c6cad2; }
+    .topic__pct { font-size: 13px; color: #8b93a1; font-variant-numeric: tabular-nums; }
+    .bar { grid-column: 1 / -1; height: 6px; background: #272b35; border-radius: 3px; overflow: hidden; }
+    .bar__fill { height: 100%; background: #56c271; border-radius: 3px; }
+    .bar__fill.low { background: #e67e22; }
+    .bar__fill.vlow { background: #e74c3c; }
+    .cta {
+      margin-top: 26px; font-size: 14px; color: #c6cad2;
+    }
+    .cta code {
+      display: inline-block; margin-top: 6px;
+      background: #0f1115; border: 1px solid #272b35; border-radius: 8px;
+      padding: 6px 12px; color: #e8eaed; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="wordmark">Examen</div>
+    <div class="grade grade-{{ grade }}">{{ grade }}</div>
+    <p class="caption">{{ caption }}</p>
+    <p class="stats">
+      {{ score_pct }}% correct · {{ qshown }} questions ·
+      calibration {{ "%+.2f"|format(calibration) }}
+    </p>
+
+    <div class="topics">
+      {% for t in topics %}
+      <div class="topic">
+        <span class="topic__label">{{ t.label }}</span>
+        <span class="topic__pct">{{ t.pct }}%</span>
+        <div class="bar">
+          <div class="bar__fill{% if t.pct < 40 %} vlow{% elif t.pct < 70 %} low{% endif %}"
+               style="width: {{ t.pct }}%"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <p class="cta">
+      I quizzed myself on the code I shipped.
+      <br><code>pip install examen</code>
+    </p>
+  </div>
+</body>
+</html>
