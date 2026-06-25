@@ -187,6 +187,13 @@ Open the quiz UI in a browser for a given artifact. Default port `8780`;
 picks the next free port if taken. `--no-browser` is useful for SSH/headless.
 
 ```
+examen validate <artifact>
+```
+Validate an artifact against the schema without serving it — schema
+violations, unsupported `schema_version`, and topic cross-reference errors.
+Exits non-zero on any problem. Useful for catching bad generator output early.
+
+```
 examen history [--repo PATH]
 ```
 List past sessions across all repos (5 most recent per repo), or filtered to

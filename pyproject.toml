@@ -35,7 +35,14 @@ examen = "examen.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/examen"]
 # Data files (migrations, schema.json, templates, static) live inside the
-# package dir, so packages= already ships them. No force-include needed.
+# package dir, so packages= already ships them automatically.
+
+# The Claude Code skill bundle lives at repo-root skill/examen (outside the
+# package), so it must be force-included for `examen skill install` to work
+# from a wheel. Maps to examen/_skill inside the install; not a duplicate of
+# anything under src/examen, so no collision.
+[tool.hatch.build.targets.wheel.force-include]
+"skill/examen" = "examen/_skill"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

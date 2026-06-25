@@ -68,7 +68,7 @@ def _question_pool_from_artifact(artifact: Artifact) -> QuestionPool:
     return QuestionPool(baseline=artifact["questions"], drill_by_topic=drill_map)
 
 
-def _find_question(artifact: Artifact, qid: str) -> Question:
+def _find_question_opt(artifact: Artifact, qid: str) -> Question | None:
     for q in artifact["questions"]:
         if q["id"] == qid:
             return q
@@ -76,7 +76,14 @@ def _find_question(artifact: Artifact, qid: str) -> Question:
         for q in qs:
             if q["id"] == qid:
                 return q
-    raise HTTPException(status_code=404, detail=f"question {qid} not found")
+    return None
+
+
+def _find_question(artifact: Artifact, qid: str) -> Question:
+    q = _find_question_opt(artifact, qid)
+    if q is None:
+        raise HTTPException(status_code=404, detail=f"question {qid} not found")
+    return q
 
 
 def _grade(question: Question, choices: list[str]) -> float:
@@ -276,6 +283,16 @@ def build_app(
             request, session_id, question, 1, question_budget, topic_label, state,
         )
 
+    def _expired(request: Request) -> Response:
+        """Friendly 'this session is gone, start over' page.
+
+        Returned with 200 (not 4xx) for any not-found/lost-session case so the
+        htmx body-swap still fires — htmx ignores 4xx/5xx responses.
+        """
+        return templates.TemplateResponse(
+            request=request, name="session_expired.html", context={},
+        )
+
     def _render_question(
         request: Request,
         session_id: str,
@@ -324,16 +341,15 @@ def build_app(
         # Live state is in-memory only; a restart loses it. Degrade to a
         # friendly page. 200 (not 4xx) so the htmx body-swap still happens.
         if session_id not in sessions:
-            return templates.TemplateResponse(
-                request=request, name="session_expired.html", context={},
-            )
+            return _expired(request)
 
         if already_answered is not None:
             # Duplicate submit (double-click / retry). Idempotent: re-render
             # whatever question is currently on screen, record nothing.
             current_qid = sessions.current(session_id)
             artifact: Artifact = app.state.artifact
-            assert current_qid is not None  # set whenever a question rendered
+            if current_qid is None:  # no question on screen — treat as lost
+                return _expired(request)
             current_q = _find_question(artifact, current_qid)
             state = sessions.state(session_id)
             topic_label = next(
@@ -362,7 +378,9 @@ def build_app(
         # Drop empties so a stray "" doesn't pass the min-1 check.
         choices_str = [c for c in choices_str if c]
 
-        question = _find_question(app.state.artifact, question_id)
+        question = _find_question_opt(app.state.artifact, question_id)
+        if question is None:  # stale or forged question id — don't 500/404, degrade
+            return _expired(request)
         # Both question types require at least one selection. mc has `required` on
         # the radios so the browser blocks empty submits client-side, but a scripted
         # POST or an old browser can still slip through — guard server-side too.
@@ -378,9 +396,12 @@ def build_app(
         try:
             artifact = app.state.artifact
             topic = next(t for t in artifact["topics"] if t["id"] == question["topic_id"])
-            repo_id = conn.execute(
+            repo_row = conn.execute(
                 "SELECT repo_id FROM session WHERE session_id = ?", (session_id,),
-            ).fetchone()[0]
+            ).fetchone()
+            if repo_row is None:  # session row gone (e.g. pruned mid-flight)
+                return _expired(request)
+            repo_id = repo_row[0]
             topic_id, _ = resolve_topic(
                 conn, repo_id=repo_id,
                 label=topic["label"], files=topic["files"],
@@ -439,8 +460,8 @@ def build_app(
                 "FROM session WHERE session_id = ?",
                 (session_id,),
             ).fetchone()
-            if row is None:
-                raise HTTPException(status_code=404, detail="session not found")
+            if row is None:  # stale/shared results link — friendly page, not a 404
+                return _expired(request)
             qshown, overall_score, overall_calib = row
             topic_rows = conn.execute(
                 "SELECT ts.topic_id, t.current_label, ts.topic_score, "

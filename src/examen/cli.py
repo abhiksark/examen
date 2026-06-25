@@ -16,6 +16,7 @@ import click
 import uvicorn
 
 from examen import __version__
+from examen.artifact.loader import ArtifactLoadError, load_artifact
 from examen.serve import build_app
 from examen.store import queries
 from examen.store.schema import open_db as _open_db
@@ -80,6 +81,31 @@ def serve(artifact: Path, port: int, history_db: Path, no_browser: bool, ephemer
         ephemeral=ephemeral,
     )
     uvicorn.run(app, host="127.0.0.1", port=chosen_port, log_level="info")
+
+
+@main.command()
+@click.argument("artifact", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def validate(artifact: Path) -> None:
+    """Validate a quiz ARTIFACT against the schema without serving it.
+
+    Catches malformed or stale generator output before you sit down to a quiz:
+    schema violations, unsupported schema_version, and topic cross-reference
+    errors. Exits non-zero on any problem.
+    """
+    try:
+        art = load_artifact(artifact)
+    except ArtifactLoadError as e:
+        click.echo(f"INVALID: {e}", err=True)
+        raise SystemExit(1) from None
+
+    n_topics = len(art["topics"])
+    n_baseline = len(art["questions"])
+    n_drill = sum(len(qs) for qs in art["drill_questions"].values())
+    types = sorted({q["type"] for q in art["questions"]})
+    click.echo(
+        f"OK: {artifact.name} — {n_baseline} questions "
+        f"({n_drill} drills) across {n_topics} topics; types: {', '.join(types)}"
+    )
 
 
 @main.command()
@@ -212,6 +238,24 @@ def skill() -> None:
     """Manage the Claude Code skill bundle."""
 
 
+def _skill_source() -> Path | None:
+    """Locate the skill bundle to install, or None if it can't be found.
+
+    Order: explicit override, then the packaged copy (examen/_skill, present in
+    a wheel install), then the repo-root source tree (editable/source checkout).
+    """
+    override = os.environ.get("EXAMEN_SKILL_SOURCE")
+    if override:
+        return Path(override)
+    packaged = Path(__file__).resolve().parent / "_skill"
+    if packaged.is_dir():
+        return packaged
+    repo_skill = Path(__file__).resolve().parents[2] / "skill" / "examen"
+    if repo_skill.is_dir():
+        return repo_skill
+    return None
+
+
 @skill.command("install")
 @click.option(
     "--dest",
@@ -221,14 +265,13 @@ def skill() -> None:
 )
 def skill_install(dest: Path) -> None:
     """Copy the examen skill bundle to ~/.claude/skills/examen."""
-    src_root_env = os.environ.get("EXAMEN_SKILL_SOURCE")
-    if src_root_env:
-        src = Path(src_root_env)
-    else:
-        repo_skill = Path(__file__).resolve().parents[2] / "skill" / "examen"
-        src = repo_skill
-    if not src.exists():
-        click.echo(f"Skill source not found at {src}", err=True)
+    src = _skill_source()
+    if src is None or not src.exists():
+        click.echo(
+            "Skill bundle not found. Reinstall examen, or set "
+            "EXAMEN_SKILL_SOURCE to the skill/examen directory.",
+            err=True,
+        )
         raise SystemExit(2)
     target = dest / "examen"
     if target.exists():

@@ -16,6 +16,13 @@ from dataclasses import dataclass
 
 from examen.adaptive.loop import QuestionPool, SessionState
 
+# ponytail: hard cap on concurrent live sessions. Completed sessions are
+# discarded on finalize, but abandoned ones (user walks away) never finish, so
+# on a public demo they would accumulate forever. When full, evict the oldest
+# inserted session — it falls back to the session-expired page on its next
+# submit. Swap for a per-session TTL only if real abandonment patterns warrant.
+_MAX_LIVE = 512
+
 
 @dataclass
 class _LiveSession:
@@ -28,10 +35,15 @@ class SessionRegistry:
     """Owns the adaptive state, question pool, and on-screen question of
     every in-flight session."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_live: int = _MAX_LIVE) -> None:
         self._live: dict[str, _LiveSession] = {}
+        self._max_live = max_live
 
     def create(self, session_id: str, *, state: SessionState, pool: QuestionPool) -> None:
+        if len(self._live) >= self._max_live:
+            # dict preserves insertion order, so the first key is the oldest.
+            oldest = next(iter(self._live))
+            self._live.pop(oldest, None)
         self._live[session_id] = _LiveSession(state=state, pool=pool)
 
     def __contains__(self, session_id: str) -> bool:
