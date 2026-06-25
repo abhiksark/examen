@@ -17,6 +17,14 @@
     {% with t=t %}{% include "_topic_card.html" %}{% endwith %}
   {% endfor %}
 
+  {% if not demo_mode and repo_path %}
+  <p class="results__revise">
+    Want to drill your weak spots? Run
+    <code>examen revise --repo {{ repo_path }}</code>
+    for a command to regenerate a quiz on the topics above.
+  </p>
+  {% endif %}
+
   <p class="results__footer">
     <a href="/start">Back to start</a>
   </p>

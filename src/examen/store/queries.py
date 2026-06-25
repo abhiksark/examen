@@ -7,9 +7,13 @@ files plus this package. CLI commands format; these functions fetch.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 SessionSummaryRow = tuple[str, str, str | None, float | None, float | None, int | None]
+
+# (label, topic_score, topic_calibration, files) for one topic's latest session.
+WeakTopicRow = tuple[str, float, float, list[str]]
 
 
 def repo_by_path(
@@ -70,6 +74,36 @@ def score_trend(
             (repo_id,),
         ).fetchall()
     return list(rows)
+
+
+def weakest_topics(
+    conn: sqlite3.Connection, *, repo_id: int, limit: int
+) -> list[WeakTopicRow]:
+    """The repo's weakest topics, worst score first, from each topic's most
+    recent session. Returns (label, score, calibration, files) per topic."""
+    rows = conn.execute(
+        """
+        SELECT t.topic_id, t.current_label, ts.topic_score, ts.topic_calibration,
+               ts.cluster_file_set_json, s.generated_at
+        FROM topic t
+        JOIN topic_session ts ON ts.topic_id = t.topic_id
+        JOIN session s ON s.session_id = ts.session_id
+        WHERE t.repo_id = ?
+        ORDER BY s.generated_at DESC
+        """,
+        (repo_id,),
+    ).fetchall()
+    latest: dict[int, WeakTopicRow] = {}
+    for topic_id, label, score, calib, files_json, _generated_at in rows:
+        if topic_id in latest:
+            continue  # most recent session per topic wins (rows are DESC by time)
+        try:
+            files = json.loads(files_json)
+        except (json.JSONDecodeError, TypeError):
+            files = []
+        latest[topic_id] = (label, score, calib, files)
+    ranked = sorted(latest.values(), key=lambda r: r[1])  # score ascending
+    return ranked[:limit]
 
 
 def completed_sessions_before(

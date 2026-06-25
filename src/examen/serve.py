@@ -463,6 +463,12 @@ def build_app(
             if row is None:  # stale/shared results link — friendly page, not a 404
                 return _expired(request)
             qshown, overall_score, overall_calib = row
+            repo_path_row = conn.execute(
+                "SELECT r.canonical_path FROM session s JOIN repo r USING(repo_id) "
+                "WHERE s.session_id = ?",
+                (session_id,),
+            ).fetchone()
+            repo_path = repo_path_row[0] if repo_path_row else None
             topic_rows = conn.execute(
                 "SELECT ts.topic_id, t.current_label, ts.topic_score, "
                 "       ts.topic_calibration, ts.floor_difficulty, "
@@ -507,6 +513,8 @@ def build_app(
                 "overall_calib": overall_calib or 0.0,
                 "topics": topics_sorted,
                 "heatmap": heatmap,
+                "repo_path": repo_path,
+                "demo_mode": app.state.demo_mode,
             },
         )
 

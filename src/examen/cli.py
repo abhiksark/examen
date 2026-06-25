@@ -193,6 +193,70 @@ def trend(history_db: Path, repo_path: str, topic: str | None) -> None:
         conn.close()
 
 
+def _calib_flag(calibration: float) -> str:
+    """Short annotation for a topic's calibration. Positive = overconfident."""
+    if calibration >= 0.1:
+        return "  (confidently wrong — re-read carefully)"
+    if calibration <= -0.2:
+        return "  (you knew more than you committed to)"
+    return ""
+
+
+def _suggest_generate_command(files: list[str], questions: int | None) -> str:
+    """Build a ready-to-paste Claude Code generate command targeting `files`.
+
+    Narrows to the deepest directory shared by the weak topics' files; falls
+    back to whole-repo generation when they span the repo root.
+    """
+    dirs = [os.path.dirname(f) or "." for f in files if f]
+    prefix = ""
+    if dirs:
+        try:
+            prefix = os.path.commonpath(dirs)
+        except ValueError:  # mixed absolute/relative paths — can't narrow safely
+            prefix = ""
+    suffix = f" --questions {questions}" if questions else ""
+    if prefix in ("", "."):
+        return f"/examen:generate-repo{suffix}"
+    return f"/examen:generate-path {prefix}{suffix}"
+
+
+@main.command()
+@_history_db_option
+@click.option("--repo", "repo_path", required=True, help="Repo canonical path.")
+@click.option("--limit", default=3, type=int, help="Number of weak topics to target.")
+@click.option(
+    "--questions", default=None, type=int, help="Pass through to the generator command."
+)
+def revise(history_db: Path, repo_path: str, limit: int, questions: int | None) -> None:
+    """Surface a repo's weakest topics and print a command to re-quiz them.
+
+    Ranks topics by score (worst first) from your history and prints a
+    ready-to-paste Claude Code command that regenerates a quiz focused on those
+    topics' files. The runner never calls an LLM; generation stays in the skill.
+    """
+    conn = _open_db(history_db)
+    try:
+        found = queries.repo_by_path(conn, repo_path)
+        if found is None:
+            click.echo(f"No history for repo: {repo_path}. Take a quiz first.")
+            return
+        repo_id, display = found
+        weak = queries.weakest_topics(conn, repo_id=repo_id, limit=limit)
+        if not weak:
+            click.echo(f"No scored topics yet for {display}. Take a quiz first.")
+            return
+        click.echo(f"\nWeakest topics in {display} (worst first):")
+        files: list[str] = []
+        for label, score, calib, topic_files in weak:
+            click.echo(f"  {score:.2f}  {label}{_calib_flag(calib)}")
+            files.extend(topic_files)
+        click.echo("\nTo drill these, paste into Claude Code from your repo root:")
+        click.echo(f"  {_suggest_generate_command(files, questions)}\n")
+    finally:
+        conn.close()
+
+
 _DURATION_RE = re.compile(r"^(\d+)(d|w|mo|y)$")
 
 

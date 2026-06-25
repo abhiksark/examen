@@ -206,6 +206,14 @@ ASCII bar chart of overall score over time for one repo; pass `--topic` to
 plot just that topic's trend ("am I getting better at auth?").
 
 ```
+examen revise --repo PATH [--limit N] [--questions N]
+```
+Surface a repo's weakest topics (worst score first, with calibration flags)
+and print a ready-to-paste Claude Code command that regenerates a quiz focused
+on those topics' files. Closes the loop: quiz → see weak spots → re-quiz them.
+The runner never calls an LLM; generation stays in the skill.
+
+```
 examen prune --older-than 30d|6w|6mo|1y [--yes]
 ```
 Delete completed sessions older than the given duration. Cascades through

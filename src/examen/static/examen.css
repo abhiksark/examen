@@ -529,7 +529,19 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 /* Results screen                                                      */
 /* ------------------------------------------------------------------ */
 .results__summary { color: var(--muted); margin: var(--space-2) 0 var(--space-8); }
-.results__footer { margin-top: var(--space-8); }
+.results__revise {
+  margin-top: var(--space-8);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  line-height: 1.6;
+}
+.results__revise code {
+  color: var(--fg);
+  word-break: break-all;
+}
+.results__footer { margin-top: var(--space-6); }
 
 /* ------------------------------------------------------------------ */
 /* Stage transitions (htmx hx-swap="outerHTML transition:true")        */
