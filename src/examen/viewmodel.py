@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from examen.adaptive.loop import SessionState
+from examen.artifact.types import Artifact, Question
 
 CHIP_LABELS = ["no idea", "guessing", "could be wrong", "pretty sure", "certain"]
 
@@ -105,6 +106,98 @@ def heatmap_grid(topics: list[dict[str, Any]]) -> dict[str, list[list[dict[str, 
         bucket = score_bucket(float(t["score"]))
         grid[band][bucket].append(t)
     return grid
+
+
+# Retention review (results screen): classify each answered question into a
+# learning quadrant and assemble its per-question correction card.
+
+# Order most-malleable-memory first. confident_correct is absent on purpose —
+# reviewing what you already know wastes attention (cognitive load).
+_REVIEW_ORDER = ("confident_wrong", "unsure_wrong", "got_lucky")
+_REVIEW_TAGS = {
+    "confident_wrong": "Sure — and wrong",
+    "unsure_wrong": "Wrong",
+    "got_lucky": "Lucky guess",
+}
+
+
+def review_quadrant(*, correctness: float, confidence: int) -> str:
+    """Classify one answer into a learning quadrant.
+
+    'correct' uses the runner's own 0.5 boundary (serve._grade / on_correct);
+    'confident' reuses the heatmap's top band (conf_band == 'very_sure', i.e.
+    confidence >= 4) so the review and heatmap agree on who was "sure".
+    """
+    correct = correctness >= 0.5
+    confident = conf_band(float(confidence)) == "very_sure"
+    if not correct:
+        return "confident_wrong" if confident else "unsure_wrong"
+    return "confident_correct" if confident else "got_lucky"
+
+
+def _answer_feedback(question: Question, correctness: float) -> dict[str, Any]:
+    """Type-specific 'here is the right answer' payload for a review card.
+
+    The chosen wrong option is not persisted (no answer-table column for it), so
+    feedback shows the correct answer, never a 'you picked X' diff.
+    """
+    answer = question["answer"]
+    if question["type"] == "mc":
+        correct_id = answer.get("correct", "")
+        correct_text = next(
+            (o["text"] for o in answer.get("options", []) if o["id"] == correct_id),
+            correct_id,
+        )
+        return {
+            "kind": "mc",
+            "correct_text": correct_text,
+            "explanation": answer.get("explanation", ""),
+        }
+    # blast_radius — no stored pick, so the "diff" is the impacted set + score.
+    return {
+        "kind": "blast_radius",
+        "correct_set": list(answer.get("correct_set", [])),
+        "score_pct": round(correctness * 100),
+    }
+
+
+def review_items(
+    answers: list[dict[str, Any]], artifact: Artifact,
+) -> list[dict[str, Any]]:
+    """End-of-quiz retention review: one correction card per answered question
+    worth revisiting, ordered most-malleable-memory first.
+
+    `answers` is the persisted answer rows as dicts with keys question_id,
+    confidence (int 1-5), correctness (float 0-1). confident_correct answers
+    are dropped. Stable within a quadrant (input order preserved).
+    """
+    by_id: dict[str, Question] = {q["id"]: q for q in artifact["questions"]}
+    for drills in artifact["drill_questions"].values():
+        for q in drills:
+            by_id[q["id"]] = q
+    labels = {t["id"]: t["label"] for t in artifact["topics"]}
+
+    items: list[dict[str, Any]] = []
+    for a in answers:
+        question = by_id.get(a["question_id"])
+        if question is None:  # artifact changed under a replayed session
+            continue
+        quadrant = review_quadrant(
+            correctness=float(a["correctness"]), confidence=int(a["confidence"]),
+        )
+        if quadrant == "confident_correct":
+            continue
+        items.append({
+            "quadrant": quadrant,
+            "tag": _REVIEW_TAGS[quadrant],
+            "topic": labels.get(question["topic_id"], question["topic_id"]),
+            "prompt": question["prompt"],
+            "files": question["context"]["files"],
+            "confidence": int(a["confidence"]),
+            **_answer_feedback(question, float(a["correctness"])),
+        })
+    items.sort(key=lambda it: _REVIEW_ORDER.index(it["quadrant"]))
+    return items
 
 
 def build_beads(state: SessionState, qnum: int) -> list[dict[str, str]]:
