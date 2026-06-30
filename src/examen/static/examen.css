@@ -529,7 +529,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 /* Results screen                                                      */
 /* ------------------------------------------------------------------ */
 .results__summary { color: var(--muted); margin: var(--space-2) 0 var(--space-8); }
-.results__footer { margin-top: var(--space-6); }
 
 /* ------------------------------------------------------------------ */
 /* Retention review (results screen)                                   */
@@ -596,6 +595,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 .results__plan p:last-child { margin-bottom: 0; }
 .results__plan code { color: var(--fg); word-break: break-all; }
+.results__footer { margin-top: var(--space-6); }
 
 /* ------------------------------------------------------------------ */
 /* Stage transitions (htmx hx-swap="outerHTML transition:true")        */

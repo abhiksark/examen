@@ -153,12 +153,14 @@ def _answer_feedback(question: Question, correctness: float) -> dict[str, Any]:
             "correct_text": correct_text,
             "explanation": answer.get("explanation", ""),
         }
-    # blast_radius — no stored pick, so the "diff" is the impacted set + score.
-    return {
-        "kind": "blast_radius",
-        "correct_set": list(answer.get("correct_set", [])),
-        "score_pct": round(correctness * 100),
-    }
+    if question["type"] == "blast_radius":
+        # no stored pick, so the "diff" is the impacted set + score.
+        return {
+            "kind": "blast_radius",
+            "correct_set": list(answer.get("correct_set", [])),
+            "score_pct": round(correctness * 100),
+        }
+    raise ValueError(f"unsupported question type for review: {question['type']!r}")
 
 
 def review_items(

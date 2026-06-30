@@ -55,6 +55,8 @@ def test_quadrant_classification() -> None:
     assert review_quadrant(correctness=0.0, confidence=2) == "unsure_wrong"
     assert review_quadrant(correctness=1.0, confidence=2) == "got_lucky"
     assert review_quadrant(correctness=1.0, confidence=5) == "confident_correct"
+    assert review_quadrant(correctness=0.0, confidence=4) == "confident_wrong"
+    assert review_quadrant(correctness=0.0, confidence=3) == "unsure_wrong"
 
 
 def test_confident_correct_is_omitted() -> None:
@@ -69,6 +71,18 @@ def test_confident_wrong_sorts_first() -> None:
     ]
     items = review_items(answers, _artifact())
     assert [it["quadrant"] for it in items] == ["confident_wrong", "got_lucky"]
+
+
+def test_three_way_quadrant_order() -> None:
+    answers = [
+        {"question_id": "q_blast", "confidence": 2, "correctness": 1.0},  # got_lucky
+        {"question_id": "q_mc", "confidence": 5, "correctness": 0.0},     # confident_wrong
+        {"question_id": "q_blast", "confidence": 2, "correctness": 0.0},  # unsure_wrong
+    ]
+    items = review_items(answers, _artifact())
+    assert [it["quadrant"] for it in items] == [
+        "confident_wrong", "unsure_wrong", "got_lucky",
+    ]
 
 
 def test_mc_feedback_carries_correct_text_and_explanation() -> None:

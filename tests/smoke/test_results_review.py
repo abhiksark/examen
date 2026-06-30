@@ -61,9 +61,10 @@ def test_results_renders_review_and_plan(client: TestClient) -> None:
     assert "review-card--confident_wrong" in first_card
     assert "Sure" in first_card  # the "Sure — and wrong" tag
 
-    # The correct answer is inside the card body (revealed on expand), not the
-    # summary — i.e. it appears after the </summary> of the first card.
-    assert "Correct answer:" in body
+    # The correct answer must live in the <details> body (hidden until expand),
+    # never in the <summary> — that's the whole generation-effect point.
+    after_first_summary = body.split("</summary>", 1)[1]
+    assert "Correct answer:" in after_first_summary
 
     # Forward plan closes the page with the spaced re-quiz command.
     assert 'class="results__plan"' in body
