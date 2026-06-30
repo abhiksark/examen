@@ -17,12 +17,48 @@
     {% with t=t %}{% include "_topic_card.html" %}{% endwith %}
   {% endfor %}
 
+  {% if review %}
+  <section class="review" aria-label="What to revisit">
+    <h2>What to revisit</h2>
+    {% for it in review %}
+    <details class="review-card review-card--{{ it.quadrant }}">
+      <summary class="review-card__summary">
+        <span class="review-card__tag">{{ it.tag }}</span>
+        <span class="review-card__topic">{{ it.topic }}</span>
+        <span class="review-card__prompt">{{ it.prompt }}</span>
+        <span class="review-card__cue">show why</span>
+      </summary>
+      <div class="review-card__body">
+        {% for f in it.files %}
+        <p class="review-card__file"><code>{{ f.path }}:{{ f.lines }}</code></p>
+        {% endfor %}
+        {% if it.kind == "mc" %}
+        <p class="review-card__answer">Correct answer: {{ it.correct_text }}</p>
+        {% if it.explanation %}<p class="review-card__why">{{ it.explanation }}</p>{% endif %}
+        {% else %}
+        <p class="review-card__answer">Files impacted: <code>{{ it.correct_set|join(", ") }}</code></p>
+        <p class="review-card__why">You scored {{ it.score_pct }}% on this blast radius.</p>
+        {% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+  {% endif %}
+
   {% if not demo_mode and repo_path %}
-  <p class="results__revise">
-    Want to drill your weak spots? Run
-    <code>examen revise --repo {{ repo_path }}</code>
-    for a command to regenerate a quiz on the topics above.
-  </p>
+  {% set sure_wrong = review|selectattr("quadrant", "equalto", "confident_wrong")|list|length %}
+  <section class="results__plan">
+    <h2>Your next move</h2>
+    <p>
+      {% if sure_wrong %}
+      In about 3 days, re-test the {{ sure_wrong }} thing{{ "s" if sure_wrong != 1 }}
+      you were sure about but got wrong. Spacing is where it sticks.
+      {% else %}
+      In about 3 days, re-test your weak spots. Spacing is where it sticks.
+      {% endif %}
+    </p>
+    <p><code>examen revise --repo {{ repo_path }}</code></p>
+  </section>
   {% endif %}
 
   <p class="results__footer">

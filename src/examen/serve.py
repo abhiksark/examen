@@ -34,7 +34,7 @@ from examen.adaptive.loop import (
     select_next_question,
 )
 from examen.adaptive.scoring import (
-    contribution,
+    brier_score,
     jaccard_similarity,
     miscalibration_delta,
 )
@@ -58,6 +58,7 @@ from examen.viewmodel import (
     build_beads,
     grade_caption,
     heatmap_grid,
+    review_items,
     score_to_grade,
     strip_path,
     topic_verdict,
@@ -98,8 +99,33 @@ def _grade(question: Question, choices: list[str]) -> float:
     if question["type"] == "blast_radius":
         user_set = set(choices)
         correct_set = set(question["answer"]["correct_set"])
+        if question["answer"].get("scoring") == "exact":
+            return 1.0 if user_set == correct_set else 0.0
         return jaccard_similarity(user_set, correct_set)
     return 0.0
+
+
+def _all_questions_by_id(artifact: Artifact) -> dict[str, Question]:
+    questions = {q["id"]: q for q in artifact["questions"]}
+    for drill_questions in artifact["drill_questions"].values():
+        for q in drill_questions:
+            questions[q["id"]] = q
+    return questions
+
+
+def _weighted_average(
+    rows: list[tuple[str, int, float, float]],
+    questions_by_id: dict[str, Question],
+    value_index: int,
+) -> float:
+    weighted_total = 0.0
+    total_weight = 0.0
+    for row in rows:
+        question = questions_by_id.get(row[0])
+        weight = float(question.get("weight", 1.0)) if question is not None else 1.0
+        weighted_total += float(row[value_index]) * weight
+        total_weight += weight
+    return weighted_total / total_weight if total_weight else 0.0
 
 
 def _finalize(
@@ -119,39 +145,31 @@ def _finalize(
     ).fetchone()
     if row is None or row[0] is not None:
         return
-    # Overall aggregates from answer table
-    overall = conn.execute(
-        "SELECT AVG(score), AVG(miscalibration_delta), COUNT(*) "
+    answer_rows = conn.execute(
+        "SELECT question_id, topic_id, score, miscalibration_delta "
         "FROM answer WHERE session_id = ?",
         (session_id,),
-    ).fetchone()
-    overall_score = overall[0] if overall[0] is not None else 0.0
-    overall_calibration = overall[1] if overall[1] is not None else 0.0
-    qcount = overall[2] or 0
+    ).fetchall()
+    questions_by_id = _all_questions_by_id(artifact)
+    topics_by_id = {t["id"]: t for t in artifact["topics"]}
+
+    overall_score = _weighted_average(answer_rows, questions_by_id, 2)
+    overall_calibration = _weighted_average(answer_rows, questions_by_id, 3)
+    qcount = len(answer_rows)
 
     # Per-topic aggregates → topic_session rows
-    topic_rows = conn.execute(
-        """
-        SELECT topic_id, COUNT(*), AVG(score), AVG(miscalibration_delta)
-        FROM answer
-        WHERE session_id = ?
-        GROUP BY topic_id
-        """,
-        (session_id,),
-    ).fetchall()
+    grouped_answer_rows: dict[int, list[tuple[str, int, float, float]]] = {}
+    for row in answer_rows:
+        grouped_answer_rows.setdefault(row[1], []).append(row)
 
-    for topic_id, qcount_t, t_score, t_calib in topic_rows:
-        label_row = conn.execute(
-            "SELECT current_label FROM topic WHERE topic_id = ?", (topic_id,),
-        ).fetchone()
-        label = label_row[0]
-        # Find the artifact topic matching this label to get the file set
-        artifact_topic = next(
-            (t for t in artifact["topics"] if t["label"] == label),
-            None,
-        )
-        if artifact_topic is None:
+    for topic_id, topic_answer_rows in grouped_answer_rows.items():
+        first_question = questions_by_id.get(topic_answer_rows[0][0])
+        if first_question is None:
             continue
+        artifact_topic = topics_by_id[first_question["topic_id"]]
+        qcount_t = len(topic_answer_rows)
+        t_score = _weighted_average(topic_answer_rows, questions_by_id, 2)
+        t_calib = _weighted_average(topic_answer_rows, questions_by_id, 3)
         # floor_difficulty from in-memory state (0 means never passed, store as NULL)
         floor = state.topics[artifact_topic["id"]].floor_difficulty
         floor_value: int | None = floor if floor >= 1 else None
@@ -392,7 +410,7 @@ def build_app(
 
         correctness = _grade(question, choices_str)
         weight = float(question.get("weight", 1.0))
-        contrib = contribution(correctness=correctness, confidence=confidence, weight=weight)
+        score = brier_score(correctness=correctness, confidence=confidence)
         miscalib = miscalibration_delta(correctness=correctness, confidence=confidence)
 
         conn = open_db()
@@ -414,7 +432,7 @@ def build_app(
                 session_id=session_id, question_id=question_id, topic_id=topic_id,
                 question_type=question["type"], difficulty=question["difficulty"],
                 is_drill=bool(question.get("is_drill", False)),
-                confidence=confidence, correctness=correctness, score=contrib,
+                confidence=confidence, correctness=correctness, score=score,
                 miscalibration_delta=miscalib,
                 shown_at=now_iso, answered_at=now_iso,
             ))
@@ -490,6 +508,11 @@ def build_app(
                 }
                 for r in topic_rows
             ]
+            answer_rows = conn.execute(
+                "SELECT question_id, confidence, correctness FROM answer "
+                "WHERE session_id = ? ORDER BY answered_at",
+                (session_id,),
+            ).fetchall()
         finally:
             conn.close()
 
@@ -509,6 +532,14 @@ def build_app(
         heatmap = heatmap_grid(topics)
         topics_sorted = sorted(topics, key=lambda x: x["score"])  # worst first
 
+        review = review_items(
+            [
+                {"question_id": r[0], "confidence": r[1], "correctness": r[2]}
+                for r in answer_rows
+            ],
+            app.state.artifact,
+        )
+
         return templates.TemplateResponse(
             request=request, name="results.html",
             context={
@@ -516,6 +547,7 @@ def build_app(
                 "overall_calib": overall_calib or 0.0,
                 "topics": topics_sorted,
                 "heatmap": heatmap,
+                "review": review,
                 "repo_path": repo_path,
                 "demo_mode": app.state.demo_mode,
                 "session_id": session_id,
