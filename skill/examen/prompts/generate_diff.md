@@ -1,6 +1,7 @@
 # /examen:generate-diff
 
-Generate a quiz scoped to recent changes.
+Generate a quiz scoped to recent changes, biased toward the most important code
+the diff touches.
 
 ## Inputs
 
@@ -9,22 +10,29 @@ Generate a quiz scoped to recent changes.
 
 ## Steps
 
-1. Run `git diff --name-only <base>...HEAD` to get changed files.
-2. If the changed-file set is empty, exit with:
+1. **Freshness** (Hard rule 1): `list_graph_stats_tool`; build/update as needed,
+   don't blind-rebuild.
+2. `git diff --name-only <base>...HEAD` to get changed files. If empty, exit with:
    `Nothing to quiz on — diff against <base> is empty.`
-3. For each changed file, call codegraph MCP tools:
-   - `get_caller_tree` to learn upstream callers.
-   - `get_impact_radius_tool` to compute blast radius for the changed symbols.
-4. Call codegraph's community detection (Leiden) to get topic clusters that
-   include the changed files. Pick the top 3–5 communities by overlap with the
-   changed set. These become the artifact's `topics`.
-5. For each topic, author:
-   - 2–3 baseline questions (mix MC and blast_radius)
-   - 2 drill questions at difficulty 1–2 with `weight: 0.5`
-6. Validate the artifact against `artifact-schema.json`. If validation fails,
-   fix and retry. Never write an invalid artifact.
-7. Write to `.examen/quizzes/quiz-<uuid>.json` (use a fresh UUIDv7-style id).
-8. Print: `Ready. Run: examen serve .examen/quizzes/quiz-<uuid>.json`
+3. **Orient on the change** with `detect_changes_tool(base="<base>")` (risk-scored,
+   priority-ordered) and `get_affected_flows_tool(base="<base>")` (which critical
+   paths the change touches). Drop tests and `.sql`.
+4. **Rank importance among changed code** (Hard rule 2): combine the
+   affected-flows criticality with `get_impact_radius_tool(changed_files=[…])`
+   (blast radius of the changed files) and `get_knowledge_gaps_tool` (untested).
+   For caller/callee context use
+   `query_graph_tool(pattern="callers_of"|"callees_of", target=…)`.
+5. **Topics**: `list_communities_tool`; pick the communities (source files,
+   relabeled) with the largest overlap with the changed set; set
+   `leiden_community_id`.
+6. **Author** per `prompts/question_authoring.md`:
+   - 2–3 baseline questions per topic (mix MC and blast_radius), weighted by
+     importance.
+   - 2 drill questions at difficulty 1–2 with `weight: 0.5`.
+7. **Validate** against `artifact-schema.json`. Fix and retry on failure; never
+   write an invalid artifact.
+8. Write to `.examen/quizzes/quiz-<uuid>.json` (fresh UUIDv7-style id).
+9. Print: `Ready. Run: examen serve .examen/quizzes/quiz-<uuid>.json`
 
 ## Artifact fields specific to this mode
 

@@ -5,7 +5,7 @@
   "generator": {
     "model": "claude-opus-4-7",
     "codegraph_version": "2.3.3",
-    "skill_version": "0.1.0"
+    "skill_version": "0.2.0"
   },
   "repo": {
     "root": "/tmp/fixture-repo",
@@ -48,7 +48,7 @@
         "correct_set": ["src/auth/session.py", "src/auth/middleware.py", "src/api/users.py"],
         "scoring": "jaccard"
       },
-      "verification": { "source": "codegraph", "queries": [{ "tool": "get_impact_radius_tool", "args": { "symbol": "Session.user_id" } }] }
+      "verification": { "source": "codegraph", "queries": [{ "tool": "get_impact_radius_tool", "args": { "changed_files": ["src/auth/session.py"], "max_depth": 2 } }] }
     },
     {
       "id": "q3", "topic_id": "billing", "type": "mc", "difficulty": 2, "weight": 1.0, "is_drill": false,
@@ -89,7 +89,7 @@
         "correct_set": ["src/api/users.py", "src/api/serializers.py"],
         "scoring": "jaccard"
       },
-      "verification": { "source": "codegraph", "queries": [] }
+      "verification": { "source": "codegraph", "queries": [{ "tool": "get_impact_radius_tool", "args": { "changed_files": ["src/api/users.py"], "max_depth": 2 } }] }
     }
   ],
   "drill_questions": {
