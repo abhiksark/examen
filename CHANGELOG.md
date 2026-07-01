@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.3.0] — 2026-07-01
+
+First public release. `pip install examen` now works.
+
+### Added
+- Retention review on the results screen: an inline, expandable section that
+  turns each answered question worth revisiting into a correction card,
+  ordered most-malleable-memory first (sure-but-wrong, then wrong, then lucky
+  guesses; what you already knew is omitted). It closes with a spaced re-quiz
+  plan that reuses `examen revise`. Native `<details>`/`<summary>`, no
+  JavaScript.
+- Importance-weighted scoring: a question's `weight` now shifts the overall
+  and per-topic score and calibration, so a wrong answer on a high-importance
+  question costs more than one on a peripheral util.
+- Published on PyPI via GitHub Actions Trusted Publishing (OIDC, no stored
+  token). New releases are cut by tagging a version and creating a GitHub
+  Release.
+- `CONTRIBUTING.md` documenting the `main` / `release/*` / `feat/*` branch
+  model.
+
+### Changed
+- Stricter artifact schema: the question-type enum is `mc` and `blast_radius`
+  only (`predict_output` is now rejected, not merely reserved, until a safe
+  execution sandbox exists), and multiple-choice questions must carry exactly
+  four options with ids `a`, `b`, `c`, and `d`.
+- The generator skill is realigned with `code-review-graph` 2.3.x and selects
+  quiz targets importance-first (critical flows, high blast-radius, under-tested
+  code) instead of by raw node degree.
+- Package metadata is PyPI-complete: trove classifiers, keywords, and project
+  URLs.
+
 ## [0.2.0] — 2026-06-25
 
 ### Added
