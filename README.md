@@ -263,8 +263,8 @@ Be honest with yourself before relying on this:
   every blast-radius question as drifted; see
   `docs/codegraph-schema-notes.md`.) Regenerate the quiz after meaningful
   changes.
-- **`predict_output` question type is not implemented.** The schema reserves
-  it; the generator doesn't emit it.
+- **`predict_output` question type is not implemented.** The schema rejects it
+  until a safe execution sandbox exists.
 - **Single-user, single-machine.** No multi-user, no team mode, no
   shared-history. The history db is local.
 - **No git rename detection.** If you rename `auth/` to `authentication/`,

@@ -79,8 +79,8 @@ Two gotchas:
    community's source files as `topics[].files` (drop test-dominated
    communities). Relabel each with a 1–3 word human label from the dominant
    module; record the community id in `leiden_community_id`.
-7. **Do NOT emit `predict_output` questions.** The schema allows them; the runner
-   cannot grade them safely without a sandbox.
+7. **Do NOT emit `predict_output` questions.** The schema rejects them because
+   the runner cannot grade them safely without a sandbox.
 8. **Validate against `artifact-schema.json`** before writing. Never write an
    invalid artifact.
 
