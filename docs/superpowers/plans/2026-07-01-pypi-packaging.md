@@ -262,3 +262,24 @@ Summarize: metadata is on `main`, the wheel builds and passes `twine check`, the
 **Placeholder scan:** none. The only maintainer-supplied value is the TestPyPI token, which is intentionally external and never committed.
 
 **Consistency:** the wheel-payload paths (`examen/templates/base.html`, `examen/static/examen.css`, `examen/artifact/schema.json`, `examen/store/migrations/v1_initial.sql`, `examen/py.typed`, `examen/_skill/SKILL.md`) match the spec's corrected list; version `0.3.0`, name `examen`, and the slug `github.com/abhiksark/examen` are identical across all tasks; counts asserted (7 keywords, 11 classifiers, 4 urls) match the metadata written in Task 1.
+
+---
+
+## Execution outcome (2026-07-01)
+
+Tasks 1–2 ran as written (metadata on `feat/pypi-packaging`, built and
+verified locally). Task 3 (TestPyPI dry-run) was **replaced** by a maintainer
+decision to publish directly to real PyPI via GitHub Actions Trusted Publishing:
+
+- Added `.github/workflows/publish.yml` (build + `pypa/gh-action-pypi-publish`
+  with `id-token: write`, `environment: pypi`), merged to `main`.
+- Re-pointed the local, unpushed `v0.3.0` tag to the `main` tip so the release
+  commit includes the metadata and the workflow.
+- Created public repo `abhiksark/examen`, pushed `main` + `v0.3.0`.
+- `gh release create v0.3.0` triggered the workflow; both jobs succeeded and
+  published `0.3.0` to PyPI (OIDC, no token). Verified `pip install examen==0.3.0`
+  in a clean venv.
+
+Follow-ups: `0.3.0` CHANGELOG entry; optional GitHub `pypi` environment review
+gate; revoke any unused account-wide PyPI token in favour of the trusted
+publisher.

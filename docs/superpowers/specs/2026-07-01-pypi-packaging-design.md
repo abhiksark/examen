@@ -114,3 +114,20 @@ version risk for no functional gain.
 ## Open decision deferred elsewhere
 
 - Launch date / go-no-go, which gates the real publish and the CI workflow.
+
+## Outcome (2026-07-01, scope changed by maintainer decision)
+
+During execution the maintainer chose to publish directly to real PyPI via
+GitHub Actions Trusted Publishing (OIDC, no token) rather than run a TestPyPI
+dry-run. This supersedes the "dry-run only" scope and the "no
+trusted-publishing workflow" / "no git remote" non-goals above. The local
+verification (twine check, wheel-payload assertion, clean-venv install) still
+ran first and de-risked the artifacts.
+
+- Public repo created: https://github.com/abhiksark/examen
+- Trusted publisher: repo `abhiksark/examen`, workflow
+  `.github/workflows/publish.yml`, environment `pypi`.
+- Published: https://pypi.org/project/examen/0.3.0/ — `pip install examen`
+  verified in a clean venv (`examen, version 0.3.0`, `_skill` bundled).
+- Still deferred: a `0.3.0` CHANGELOG entry and optional GitHub `pypi`
+  environment review gate for future releases.
