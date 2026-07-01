@@ -72,6 +72,34 @@ def test_load_rejects_orphan_topic_id_in_drill(tmp_path: Path) -> None:
         load_artifact(bad)
 
 
+def test_load_rejects_predict_output_questions(tmp_path: Path) -> None:
+    """The runner cannot render or grade predict_output questions yet."""
+    valid = json.loads(FIXTURE_SMALL.read_text())
+    valid["questions"][0]["type"] = "predict_output"
+    bad = tmp_path / "predict.json"
+    bad.write_text(json.dumps(valid))
+    with pytest.raises(ArtifactLoadError, match="predict_output"):
+        load_artifact(bad)
+
+
+def test_load_rejects_multiple_choice_without_four_options(tmp_path: Path) -> None:
+    valid = json.loads(FIXTURE_SMALL.read_text())
+    valid["questions"][0]["answer"]["options"] = valid["questions"][0]["answer"]["options"][:2]
+    bad = tmp_path / "short_mc.json"
+    bad.write_text(json.dumps(valid))
+    with pytest.raises(ArtifactLoadError, match="schema"):
+        load_artifact(bad)
+
+
+def test_load_rejects_multiple_choice_correct_id_not_in_options(tmp_path: Path) -> None:
+    valid = json.loads(FIXTURE_SMALL.read_text())
+    valid["questions"][0]["answer"]["correct"] = "z"
+    bad = tmp_path / "bad_correct.json"
+    bad.write_text(json.dumps(valid))
+    with pytest.raises(ArtifactLoadError, match="correct"):
+        load_artifact(bad)
+
+
 def test_load_rejects_directory_path(tmp_path: Path) -> None:
     """A path that is a directory should fail with ArtifactLoadError, not IsADirectoryError."""
     with pytest.raises(ArtifactLoadError, match="not found or is not a regular file"):

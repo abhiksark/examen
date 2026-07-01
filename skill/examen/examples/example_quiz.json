@@ -98,14 +98,14 @@
         "id": "d_auth_1", "topic_id": "auth", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
         "context": { "files": [{ "path": "src/auth/session.py", "lines": "1-10" }] },
         "prompt": "What does Session represent?",
-        "answer": { "options": [{ "id": "a", "text": "A user session" }, { "id": "b", "text": "A DB connection" }], "correct": "a" },
+        "answer": { "options": [{ "id": "a", "text": "A user session" }, { "id": "b", "text": "A DB connection" }, { "id": "c", "text": "A billing invoice" }, { "id": "d", "text": "A route decorator" }], "correct": "a" },
         "verification": { "source": "codegraph", "queries": [] }
       },
       {
         "id": "d_auth_2", "topic_id": "auth", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
         "context": { "files": [{ "path": "src/auth/middleware.py", "lines": "1-10" }] },
         "prompt": "What does the auth middleware do?",
-        "answer": { "options": [{ "id": "a", "text": "Logs requests" }, { "id": "b", "text": "Validates session tokens" }], "correct": "b" },
+        "answer": { "options": [{ "id": "a", "text": "Logs requests" }, { "id": "b", "text": "Validates session tokens" }, { "id": "c", "text": "Calculates invoice totals" }, { "id": "d", "text": "Serializes API responses" }], "correct": "b" },
         "verification": { "source": "codegraph", "queries": [] }
       }
     ],
@@ -114,14 +114,14 @@
         "id": "d_bill_1", "topic_id": "billing", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
         "context": { "files": [{ "path": "src/billing/invoice.py", "lines": "1-20" }] },
         "prompt": "What is an Invoice?",
-        "answer": { "options": [{ "id": "a", "text": "A bill" }, { "id": "b", "text": "A receipt" }], "correct": "a" },
+        "answer": { "options": [{ "id": "a", "text": "A bill" }, { "id": "b", "text": "A receipt" }, { "id": "c", "text": "A session token" }, { "id": "d", "text": "An API endpoint" }], "correct": "a" },
         "verification": { "source": "codegraph", "queries": [] }
       },
       {
         "id": "d_bill_2", "topic_id": "billing", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
         "context": { "files": [{ "path": "src/billing/invoice.py", "lines": "20-40" }] },
         "prompt": "What does Invoice.total compute?",
-        "answer": { "options": [{ "id": "a", "text": "Sum of line items" }, { "id": "b", "text": "Random number" }], "correct": "a" },
+        "answer": { "options": [{ "id": "a", "text": "Sum of line items" }, { "id": "b", "text": "Random number" }, { "id": "c", "text": "Current session ID" }, { "id": "d", "text": "Serialized user profile" }], "correct": "a" },
         "verification": { "source": "codegraph", "queries": [] }
       }
     ],
@@ -130,7 +130,7 @@
         "id": "d_api_1", "topic_id": "api", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
         "context": { "files": [{ "path": "src/api/users.py", "lines": "1-15" }] },
         "prompt": "What does /users/me return?",
-        "answer": { "options": [{ "id": "a", "text": "Current user" }, { "id": "b", "text": "All users" }], "correct": "a" },
+        "answer": { "options": [{ "id": "a", "text": "Current user" }, { "id": "b", "text": "All users" }, { "id": "c", "text": "Open invoices" }, { "id": "d", "text": "Session middleware config" }], "correct": "a" },
         "verification": { "source": "codegraph", "queries": [] }
       }
     ]

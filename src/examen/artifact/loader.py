@@ -57,6 +57,29 @@ def _check_topic_cross_refs(data: dict[str, Any]) -> None:
                 )
 
 
+def _check_question_semantics(data: dict[str, Any]) -> None:
+    """Verify invariants that JSON Schema cannot express cleanly."""
+    questions = list(data["questions"])
+    for drill_questions in data["drill_questions"].values():
+        questions.extend(drill_questions)
+
+    for q in questions:
+        if q["type"] == "mc":
+            options = q["answer"]["options"]
+            option_ids = [opt["id"] for opt in options]
+            if sorted(option_ids) != ["a", "b", "c", "d"]:
+                raise ArtifactLoadError(
+                    f"multiple-choice question {q['id']!r} must use option ids "
+                    "'a', 'b', 'c', and 'd'"
+                )
+            correct = q["answer"]["correct"]
+            if correct not in option_ids:
+                raise ArtifactLoadError(
+                    f"multiple-choice question {q['id']!r} has correct={correct!r}, "
+                    f"but option ids are {option_ids!r}"
+                )
+
+
 def load_artifact(path: Path | str) -> Artifact:
     """Load and validate a quiz artifact from disk.
 
@@ -93,6 +116,7 @@ def load_artifact(path: Path | str) -> Artifact:
         ) from e
 
     _check_topic_cross_refs(data)
+    _check_question_semantics(data)
     # Safe: the artifact just passed jsonschema validation against the
     # contract these TypedDicts mirror.
     return cast(Artifact, data)

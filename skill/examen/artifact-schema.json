@@ -75,7 +75,7 @@
       "properties": {
         "id": { "type": "string" },
         "topic_id": { "type": "string" },
-        "type": { "enum": ["mc", "blast_radius", "predict_output"] },
+        "type": { "enum": ["mc", "blast_radius"] },
         "difficulty": { "type": "integer", "minimum": 1, "maximum": 5 },
         "weight": { "type": "number", "exclusiveMinimum": 0 },
         "is_drill": { "type": "boolean" },
@@ -119,7 +119,8 @@
                 "properties": {
                   "options": {
                     "type": "array",
-                    "minItems": 2,
+                    "minItems": 4,
+                    "maxItems": 4,
                     "items": {
                       "type": "object",
                       "required": ["id", "text"],

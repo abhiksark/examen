@@ -56,7 +56,7 @@ class Verification(TypedDict):
 class Question(TypedDict):
     id: str
     topic_id: str
-    type: Literal["mc", "blast_radius", "predict_output"]
+    type: Literal["mc", "blast_radius"]
     difficulty: int
     weight: float
     is_drill: bool
