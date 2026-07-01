@@ -1,6 +1,7 @@
 # tests/smoke/test_submit_and_advance.py
 """End-to-end smoke test: full session walking from start to results."""
 
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -113,6 +114,56 @@ def test_results_page_after_all_answered(
         assert topic_count == 3
     finally:
         conn.close()
+
+
+def test_weighted_scores_are_normalized(tmp_path: Path) -> None:
+    """Importance weights should affect averages without pushing scores over 1.0."""
+    data = json.loads(FIXTURE.read_text())
+    data["questions"][0]["weight"] = 2.5
+    artifact_path = tmp_path / "weighted.json"
+    artifact_path.write_text(json.dumps(data))
+    db_path = tmp_path / "h.db"
+    client = TestClient(build_app(artifact_path=artifact_path, history_db_path=db_path))
+
+    r = client.post("/session/start")
+    sid = _extract_sid(r.text)
+    strategies = [
+        ("q1", {"choice": ["b"]}),
+        ("q2", {"choice": [
+            "src/auth/session.py",
+            "src/auth/middleware.py",
+            "src/api/users.py",
+        ]}),
+        ("q3", {"choice": ["a"]}),
+        ("q4", {"choice": ["a"]}),
+        ("q5", {"choice": [
+            "src/api/users.py",
+            "src/api/serializers.py",
+        ]}),
+    ]
+    for qid, choices in strategies:
+        client.post(
+            f"/session/{sid}/question/{qid}/submit",
+            data={**choices, "confidence": "5"},
+        )
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        overall = conn.execute(
+            "SELECT overall_score FROM session WHERE session_id = ?", (sid,),
+        ).fetchone()[0]
+        topic_scores = [
+            row[0]
+            for row in conn.execute(
+                "SELECT topic_score FROM topic_session WHERE session_id = ?", (sid,),
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+    assert overall == pytest.approx(1.0)
+    assert topic_scores
+    assert all(score == pytest.approx(1.0) for score in topic_scores)
 
 
 def test_submit_blocked_without_confidence(
