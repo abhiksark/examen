@@ -35,7 +35,6 @@ included fixture).
 - [Known limitations (v0.2.0)](#known-limitations-v020)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
-- [Design docs](#design-docs)
 - [License](#license)
 
 ---
@@ -355,16 +354,6 @@ Examen picks the next free port and prints the new URL on stderr. Or pass
 **The browser doesn't open automatically**
 Use `--no-browser` and copy the URL yourself. Examen prints it before
 launching uvicorn so you can see it regardless.
-
----
-
-## Design docs
-
-The full design is in `docs/superpowers/specs/2026-05-17-examen-design.md`
-(~800 lines). The phased implementation plan is in
-`docs/superpowers/plans/2026-05-17-examen-implementation.md` (~5000 lines).
-Historical codegraph integration notes (integration removed in v0.2.0):
-`docs/codegraph-schema-notes.md`.
 
 ---
 
