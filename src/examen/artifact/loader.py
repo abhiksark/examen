@@ -63,7 +63,13 @@ def _check_question_semantics(data: dict[str, Any]) -> None:
     for drill_questions in data["drill_questions"].values():
         questions.extend(drill_questions)
 
+    seen_question_ids: set[str] = set()
     for q in questions:
+        qid = q["id"]
+        if qid in seen_question_ids:
+            raise ArtifactLoadError(f"duplicate question id {qid!r}")
+        seen_question_ids.add(qid)
+
         if q["type"] == "mc":
             options = q["answer"]["options"]
             option_ids = [opt["id"] for opt in options]

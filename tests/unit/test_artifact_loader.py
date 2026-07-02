@@ -111,6 +111,26 @@ def test_load_rejects_blast_radius_correct_set_outside_candidates(tmp_path: Path
         load_artifact(bad)
 
 
+def test_load_rejects_duplicate_baseline_question_ids(tmp_path: Path) -> None:
+    valid = json.loads(FIXTURE_SMALL.read_text())
+    valid["questions"][1]["id"] = valid["questions"][0]["id"]
+    bad = tmp_path / "duplicate_baseline_id.json"
+    bad.write_text(json.dumps(valid))
+
+    with pytest.raises(ArtifactLoadError, match="duplicate question id"):
+        load_artifact(bad)
+
+
+def test_load_rejects_duplicate_baseline_and_drill_question_ids(tmp_path: Path) -> None:
+    valid = json.loads(FIXTURE_SMALL.read_text())
+    valid["drill_questions"]["auth"][0]["id"] = valid["questions"][0]["id"]
+    bad = tmp_path / "duplicate_drill_id.json"
+    bad.write_text(json.dumps(valid))
+
+    with pytest.raises(ArtifactLoadError, match="duplicate question id"):
+        load_artifact(bad)
+
+
 def test_load_rejects_directory_path(tmp_path: Path) -> None:
     """A path that is a directory should fail with ArtifactLoadError, not IsADirectoryError."""
     with pytest.raises(ArtifactLoadError, match="not found or is not a regular file"):
