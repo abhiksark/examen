@@ -341,6 +341,30 @@ def build_app(
             },
         )
 
+    def _render_current_question(
+        request: Request,
+        session_id: str,
+        artifact: Artifact,
+    ) -> Response | None:
+        current_qid = sessions.current(session_id)
+        if current_qid is None:
+            return None
+        current_q = _find_question(artifact, current_qid)
+        state = sessions.state(session_id)
+        topic_label = next(
+            t["label"] for t in artifact["topics"]
+            if t["id"] == current_q["topic_id"]
+        )
+        return _render_question(
+            request,
+            session_id,
+            current_q,
+            state.questions_answered + 1,
+            len(artifact["questions"]),
+            topic_label,
+            state,
+        )
+
     @app.post("/session/{session_id}/question/{question_id}/submit")
     async def submit_answer(session_id: str, question_id: str, request: Request) -> Response:
         # Early exit if session is already finalized; detect duplicates.
@@ -364,23 +388,26 @@ def build_app(
         if session_id not in sessions:
             return _expired(request)
 
+        artifact: Artifact = app.state.artifact
+        question = _find_question_opt(artifact, question_id)
+        if question is None:  # stale or forged question id — don't 500/404, degrade
+            return _expired(request)
+
+        current_qid = sessions.current(session_id)
+        if current_qid is None:
+            return _expired(request)
+
+        current_response = _render_current_question(request, session_id, artifact)
+        if current_response is None:
+            return _expired(request)
+
+        if question_id != current_qid:
+            return current_response
+
         if already_answered is not None:
             # Duplicate submit (double-click / retry). Idempotent: re-render
             # whatever question is currently on screen, record nothing.
-            current_qid = sessions.current(session_id)
-            artifact: Artifact = app.state.artifact
-            if current_qid is None:  # no question on screen — treat as lost
-                return _expired(request)
-            current_q = _find_question(artifact, current_qid)
-            state = sessions.state(session_id)
-            topic_label = next(
-                t["label"] for t in artifact["topics"]
-                if t["id"] == current_q["topic_id"]
-            )
-            return _render_question(
-                request, session_id, current_q, state.questions_answered + 1,
-                len(artifact["questions"]), topic_label, state,
-            )
+            return current_response
 
         form = await request.form()
         confidence_raw = form.get("confidence")
@@ -399,9 +426,6 @@ def build_app(
         # Drop empties so a stray "" doesn't pass the min-1 check.
         choices_str = [c for c in choices_str if c]
 
-        question = _find_question_opt(app.state.artifact, question_id)
-        if question is None:  # stale or forged question id — don't 500/404, degrade
-            return _expired(request)
         # Both question types require at least one selection. mc has `required` on
         # the radios so the browser blocks empty submits client-side, but a scripted
         # POST or an old browser can still slip through — guard server-side too.
