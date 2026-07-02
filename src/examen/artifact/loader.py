@@ -78,6 +78,15 @@ def _check_question_semantics(data: dict[str, Any]) -> None:
                     f"multiple-choice question {q['id']!r} has correct={correct!r}, "
                     f"but option ids are {option_ids!r}"
                 )
+        elif q["type"] == "blast_radius":
+            candidates = set(q["answer"]["candidates"])
+            correct_set = set(q["answer"]["correct_set"])
+            missing = sorted(correct_set - candidates)
+            if missing:
+                raise ArtifactLoadError(
+                    f"blast-radius question {q['id']!r} has correct_set entries "
+                    f"not present in candidates: {missing!r}"
+                )
 
 
 def load_artifact(path: Path | str) -> Artifact:

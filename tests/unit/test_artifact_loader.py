@@ -100,6 +100,17 @@ def test_load_rejects_multiple_choice_correct_id_not_in_options(tmp_path: Path) 
         load_artifact(bad)
 
 
+def test_load_rejects_blast_radius_correct_set_outside_candidates(tmp_path: Path) -> None:
+    valid = json.loads(FIXTURE_SMALL.read_text())
+    valid["questions"][1]["answer"]["candidates"] = ["visible.py"]
+    valid["questions"][1]["answer"]["correct_set"] = ["hidden.py"]
+    bad = tmp_path / "impossible_blast.json"
+    bad.write_text(json.dumps(valid))
+
+    with pytest.raises(ArtifactLoadError, match="correct_set.*candidates"):
+        load_artifact(bad)
+
+
 def test_load_rejects_directory_path(tmp_path: Path) -> None:
     """A path that is a directory should fail with ArtifactLoadError, not IsADirectoryError."""
     with pytest.raises(ArtifactLoadError, match="not found or is not a regular file"):
