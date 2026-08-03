@@ -1,25 +1,39 @@
-# Repository Guidelines
+# AGENTS.md
 
-## Project Structure & Module Organization
+Examen is a local-first Python application that generates and runs comprehension quizzes
+for AI-assisted code. Keep the runner deterministic and offline, preserve the artifact
+contract between the bundled Claude Code skill and the Python package, and protect stored
+quiz history.
 
-Examen is a Python 3.11 package under `src/examen`. Core runner code lives in `cli.py`, `serve.py`, `sessions.py`, and `viewmodel.py`; domain modules are split into `adaptive/`, `artifact/`, and `store/`. Jinja templates and browser assets live in `src/examen/templates/` and `src/examen/static/`. The Claude Code skill bundle is in `skill/examen/`, design notes are in `docs/`, launch materials are in `assets/launch/`, and tests are split between `tests/unit/` and `tests/smoke/` with fixtures in `tests/fixtures/`.
+## Non-negotiable rules
 
-## Build, Test, and Development Commands
+- Preserve unrelated modified and untracked files; inspect the worktree before editing.
+- Keep the runner free of LLM calls, telemetry, and outbound network requests. It binds to
+  `127.0.0.1` by default; exposing another host must remain explicit.
+- Treat `src/examen/artifact/schema.json` as the source schema. Keep its skill copy and the
+  bundled example synchronized when either contract changes.
+- Preserve normalized per-answer scores in `0..1`; question weights affect aggregates, not
+  stored answer scores.
+- Preserve current-question enforcement, duplicate-submit idempotency, and graceful handling
+  of missing sessions or questions.
+- Start every new non-empty Python file with its repository-relative path comment. Target
+  Python 3.11+, Google Python Style, and Ruff's 100-character limit.
+- Add or update tests with behavior changes and run the complete repository checks before
+  landing code.
+- Use scoped Conventional Commit messages and never add Claude attribution to commits.
 
-Set up locally with `python3.11 -m venv .venv`, `source .venv/bin/activate`, then `pip install -e ".[dev]"`. Use `pytest` or `make test` for the test suite. Run `ty check` or `make typecheck` for type checking, and `ruff check .` for linting. `make check` syncs the skill schema and example fixture, then runs type checking and tests. `make dist` builds and validates wheel/sdist artifacts in `dist/`. For manual UI checks, run `examen serve tests/fixtures/example_quiz_small.json`.
+## Task-specific guides
 
-## Coding Style & Naming Conventions
+Read the smallest relevant set. Code changes normally require Development, Verification,
+and Git workflow; artifact or generator changes also require Artifact and skill contracts;
+releases require Release workflow.
 
-Use Python 3.11 features and keep lines within Ruff's 100-character limit. Follow Google Python Style, `snake_case` for modules, functions, and variables, and descriptive test names such as `test_submit_idempotent.py`. Existing Python files begin with a `# path/to/file.py` comment; keep that convention for new files. Run `ruff check .` before submitting style-sensitive changes.
-
-## Testing Guidelines
-
-Tests use pytest with `test_*.py` discovery from `pyproject.toml`. Put focused logic tests in `tests/unit/` and FastAPI/CLI flow checks in `tests/smoke/`. When changing artifact schema or the bundled skill example, run `make sync-schema` and `make sync-example`, or use `make check`. Prefer targeted runs while developing, for example `pytest tests/unit/test_artifact_loader.py`, then run the full suite before a PR.
-
-## Commit & Pull Request Guidelines
-
-Recent history uses Conventional Commit-style subjects such as `feat(card): ...`, `fix(deploy): ...`, and `docs(changelog): ...`; keep subjects imperative and scoped when useful. Do not add Claude attribution to commits. PRs should describe the behavior change, mention tests run, link related issues, and include screenshots or result-card examples for UI changes.
-
-## Security & Configuration Tips
-
-The runner is local-first and binds to `127.0.0.1` by default. Do not commit generated quiz artifacts, `.code-review-graph/`, local history databases, virtualenvs, or build outputs.
+- [Development rules](docs/agent-guides/development.md): architecture, runtime boundaries,
+  UI, persistence, and editing conventions.
+- [Verification rules](docs/agent-guides/verification.md): targeted tests, full gates, and
+  manual checks.
+- [Git workflow](docs/agent-guides/git-workflow.md): branches, commits, and pull requests.
+- [Artifact and skill contracts](docs/agent-guides/artifact-and-skill.md): schema, semantic
+  validation, mirrors, scoring, and generator changes.
+- [Release workflow](docs/agent-guides/releases.md): versioning, distributions, tags, PyPI,
+  and hosted-demo deployment.
