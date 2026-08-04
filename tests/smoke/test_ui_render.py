@@ -146,7 +146,7 @@ def test_results_screen_has_heatmap(client: TestClient) -> None:
     r = client.get(f"/session/{sid}/results")
     assert r.status_code == 200
     assert 'class="heatmap"' in r.text
-    assert "Knowledge × calibration" in r.text
+    assert "Confidence × correctness" in r.text
 
 
 def test_results_screen_has_topic_cards(client: TestClient) -> None:

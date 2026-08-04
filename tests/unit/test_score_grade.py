@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from examen.viewmodel import grade_caption, score_to_grade, strip_path
+from examen.viewmodel import accuracy_to_grade, grade_caption, score_to_grade, strip_path
 
 
 @pytest.mark.parametrize(
@@ -18,7 +18,8 @@ from examen.viewmodel import grade_caption, score_to_grade, strip_path
         (0.59, "F"), (0.0, "F"),
     ],
 )
-def test_score_to_grade_boundaries(score: float, grade: str) -> None:
+def test_accuracy_to_grade_boundaries(score: float, grade: str) -> None:
+    assert accuracy_to_grade(score) == grade
     assert score_to_grade(score) == grade
 
 

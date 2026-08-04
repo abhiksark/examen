@@ -22,15 +22,13 @@ Before landing code, run all repository gates:
 
 ```bash
 make check
-.venv/bin/ruff check .
 git diff --check
 ```
 
 `make check` first copies the source schema and example fixture into the bundled skill, then
-runs `ty` and the full pytest suite. Those copy steps can modify tracked files. Inspect
+runs `ty`, Ruff, and the full pytest suite. Those copy steps can modify tracked files. Inspect
 `git status --short` and the resulting diff after the command; commit synchronized mirrors
-only when their source contract intentionally changed. Ruff is a separate required gate and
-is not included in `make check`.
+only when their source contract intentionally changed.
 
 Additional checks depend on scope:
 

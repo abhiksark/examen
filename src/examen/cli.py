@@ -145,13 +145,17 @@ def _print_sessions(rows: list[queries.SessionSummaryRow], repo_name: str) -> No
     if not rows:
         click.echo("  (no sessions)")
         return
-    for sid, started, completed, score, calib, qcount in rows:
+    for sid, started, completed, accuracy, calibration_score, bias, qcount in rows:
         status = "✓" if completed else "…"
-        score_str = f"{score:.2f}" if score is not None else "—"
-        calib_str = f"{calib:+.2f}" if calib is not None else "—"
+        accuracy_str = f"{accuracy:.2f}" if accuracy is not None else "—"
+        calibration_str = (
+            f"{calibration_score:.2f}" if calibration_score is not None else "—"
+        )
+        bias_str = f"{bias:+.2f}" if bias is not None else "—"
         click.echo(
             f"  {status} {sid}  {started}  "
-            f"score={score_str}  cal={calib_str}  q={qcount or '?'}"
+            f"accuracy={accuracy_str}  calibration={calibration_str}  "
+            f"bias={bias_str}  q={qcount or '?'}"
         )
 
 
@@ -189,7 +193,7 @@ def history(history_db: Path, repo_path: str | None) -> None:
 @click.option("--repo", "repo_path", required=True, help="Repo canonical path.")
 @click.option("--topic", default=None, help="Filter to a single topic label.")
 def trend(history_db: Path, repo_path: str, topic: str | None) -> None:
-    """ASCII trend chart of overall (or per-topic) score over time."""
+    """ASCII trend chart of overall (or per-topic) accuracy over time."""
     conn = _open_db(history_db)
     try:
         found = queries.repo_by_path(conn, repo_path)
@@ -203,9 +207,9 @@ def trend(history_db: Path, repo_path: str, topic: str | None) -> None:
             click.echo("No data points.")
             return
 
-        for ts_str, score in rows:
-            bar = "█" * int(round(score * 20))
-            click.echo(f"  {ts_str}  {score:.2f}  {bar}")
+        for ts_str, accuracy in rows:
+            bar = "█" * round(accuracy * 20)
+            click.echo(f"  {ts_str}  {accuracy:.2f}  {bar}")
     finally:
         conn.close()
 
@@ -248,7 +252,7 @@ def _suggest_generate_command(files: list[str], questions: int | None) -> str:
 def revise(history_db: Path, repo_path: str, limit: int, questions: int | None) -> None:
     """Surface a repo's weakest topics and print a command to re-quiz them.
 
-    Ranks topics by score (worst first) from your history and prints a
+    Ranks topics by raw accuracy (worst first) from your history and prints a
     ready-to-paste Claude Code command that regenerates a quiz focused on those
     topics' files. The runner never calls an LLM; generation stays in the skill.
     """
@@ -265,8 +269,8 @@ def revise(history_db: Path, repo_path: str, limit: int, questions: int | None) 
             return
         click.echo(f"\nWeakest topics in {display} (worst first):")
         files: list[str] = []
-        for label, score, calib, topic_files in weak:
-            click.echo(f"  {score:.2f}  {label}{_calib_flag(calib)}")
+        for label, accuracy, bias, topic_files in weak:
+            click.echo(f"  {accuracy:.2f}  {label}{_calib_flag(bias)}")
             files.extend(topic_files)
         click.echo("\nTo drill these, paste into Claude Code from your repo root:")
         click.echo(f"  {_suggest_generate_command(files, questions)}\n")
@@ -294,22 +298,40 @@ def _parse_duration(s: str) -> timedelta:
 @click.option("--older-than", required=True, help="Duration like 30d, 6w, 6mo, 1y.")
 @click.option("--yes", is_flag=True, help="Skip confirmation prompt.")
 def prune(history_db: Path, older_than: str, yes: bool) -> None:
-    """Delete completed sessions older than the given duration."""
+    """Delete completed and abandoned sessions older than the given duration."""
     cutoff = datetime.now(UTC) - _parse_duration(older_than)
     cutoff_iso = cutoff.isoformat(timespec="seconds")
     conn = _open_db(history_db)
     try:
-        ids = queries.completed_sessions_before(conn, cutoff_iso=cutoff_iso)
+        completed_ids = queries.completed_sessions_before(conn, cutoff_iso=cutoff_iso)
+        abandoned_ids = queries.abandoned_sessions_before(conn, cutoff_iso=cutoff_iso)
+        ids = sorted({*completed_ids, *abandoned_ids})
         if not ids:
             click.echo("Nothing to prune.")
             return
         if not yes and not click.confirm(
-            f"Delete {len(ids)} sessions older than {older_than}?"
+            f"Delete {len(ids)} sessions older than {older_than} "
+            f"({len(abandoned_ids)} unfinished)?"
         ):
             click.echo("Aborted.")
             return
-        queries.delete_sessions(conn, ids)
-        click.echo(f"Pruned {len(ids)} sessions.")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            completed_ids = queries.completed_sessions_before(
+                conn,
+                cutoff_iso=cutoff_iso,
+            )
+            abandoned_ids = queries.abandoned_sessions_before(
+                conn,
+                cutoff_iso=cutoff_iso,
+            )
+            locked_ids = sorted({*completed_ids, *abandoned_ids})
+            queries.delete_sessions(conn, locked_ids)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        click.echo(f"Pruned {len(locked_ids)} sessions.")
     finally:
         conn.close()
 

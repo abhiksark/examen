@@ -2,9 +2,9 @@
 """FastAPI app for the Examen quiz runner.
 
 Routing and request orchestration only. The moving parts live in focused
-modules: examen.codeview (file slicing + highlighting), examen.viewmodel
-(verdicts, heatmap bins, beads), examen.sessions (live-session registry),
-examen.adaptive (the loop), examen.store (SQLite).
+modules: examen.runtime/recovery (live state and replay), examen.results
+(grading and persisted aggregates), examen.viewmodel (template data),
+examen.sessions (live cache), and examen.store (SQLite).
 """
 
 from __future__ import annotations
@@ -16,31 +16,36 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import FormData
 
-from examen.adaptive.loop import (
-    NoMoreQuestionsError,
-    QuestionPool,
-    SessionState,
-    init_session_state,
-    is_session_complete,
-    on_correct,
-    on_wrong,
-    select_next_question,
-)
+from examen.adaptive.loop import SessionState
 from examen.adaptive.scoring import (
     brier_score,
-    jaccard_similarity,
     miscalibration_delta,
 )
 from examen.artifact.loader import load_artifact
 from examen.artifact.types import Artifact, Question
 from examen.codeview import build_code_blocks
+from examen.recovery import restore_session
+from examen.results import (
+    finalize_results,
+    load_session_result,
+)
+from examen.runtime import (
+    apply_answer_to_state,
+    find_question,
+    grade_question,
+    replay_session,
+    select_and_mark_next,
+    selected_choices_are_valid,
+    serialize_artifact_snapshot,
+)
 from examen.sessions import SessionRegistry
 from examen.store.repo import upsert_repo
 from examen.store.schema import open_db as _open_db_file
@@ -48,150 +53,24 @@ from examen.store.schema import open_db_ephemeral
 from examen.store.session import (
     AnswerRecord,
     SessionRecord,
-    finalize_session,
+    get_current_question,
     insert_answer,
     insert_session,
+    latest_resumable_session,
+    set_current_question,
 )
 from examen.store.topic import resolve_topic
 from examen.viewmodel import (
     CHIP_LABELS,
     build_beads,
-    grade_caption,
-    heatmap_grid,
-    review_items,
-    score_to_grade,
-    strip_path,
-    topic_verdict,
+    build_card_view,
+    build_results_view,
 )
 
 
-def _question_pool_from_artifact(artifact: Artifact) -> QuestionPool:
-    drill_map: dict[str, list[Question]] = {t["id"]: [] for t in artifact["topics"]}
-    for tid, qs in artifact["drill_questions"].items():
-        drill_map.setdefault(tid, []).extend(qs)
-    return QuestionPool(baseline=artifact["questions"], drill_by_topic=drill_map)
-
-
-def _find_question_opt(artifact: Artifact, qid: str) -> Question | None:
-    for q in artifact["questions"]:
-        if q["id"] == qid:
-            return q
-    for qs in artifact["drill_questions"].values():
-        for q in qs:
-            if q["id"] == qid:
-                return q
-    return None
-
-
-def _find_question(artifact: Artifact, qid: str) -> Question:
-    q = _find_question_opt(artifact, qid)
-    if q is None:
-        raise HTTPException(status_code=404, detail=f"question {qid} not found")
-    return q
-
-
-def _grade(question: Question, choices: list[str]) -> float:
-    """Return correctness in [0, 1] for this answer to this question."""
-    if question["type"] == "mc":
-        if len(choices) != 1:
-            return 0.0
-        return 1.0 if choices[0] == question["answer"]["correct"] else 0.0
-    if question["type"] == "blast_radius":
-        user_set = set(choices)
-        correct_set = set(question["answer"]["correct_set"])
-        if question["answer"].get("scoring") == "exact":
-            return 1.0 if user_set == correct_set else 0.0
-        return jaccard_similarity(user_set, correct_set)
-    return 0.0
-
-
-def _all_questions_by_id(artifact: Artifact) -> dict[str, Question]:
-    questions = {q["id"]: q for q in artifact["questions"]}
-    for drill_questions in artifact["drill_questions"].values():
-        for q in drill_questions:
-            questions[q["id"]] = q
-    return questions
-
-
-def _weighted_average(
-    rows: list[tuple[str, int, float, float]],
-    questions_by_id: dict[str, Question],
-    value_index: int,
-) -> float:
-    weighted_total = 0.0
-    total_weight = 0.0
-    for row in rows:
-        question = questions_by_id.get(row[0])
-        weight = float(question.get("weight", 1.0)) if question is not None else 1.0
-        weighted_total += float(row[value_index]) * weight
-        total_weight += weight
-    return weighted_total / total_weight if total_weight else 0.0
-
-
-def _finalize(
-    conn: sqlite3.Connection,
-    session_id: str,
-    artifact: Artifact,
-    state: SessionState,
-) -> None:
-    """Compute aggregates from the answer table and write topic_session + session totals.
-
-    Idempotent.
-    """
-    # No-op if already finalized
-    row = conn.execute(
-        "SELECT completed_at FROM session WHERE session_id = ?",
-        (session_id,),
-    ).fetchone()
-    if row is None or row[0] is not None:
-        return
-    answer_rows = conn.execute(
-        "SELECT question_id, topic_id, score, miscalibration_delta "
-        "FROM answer WHERE session_id = ?",
-        (session_id,),
-    ).fetchall()
-    questions_by_id = _all_questions_by_id(artifact)
-    topics_by_id = {t["id"]: t for t in artifact["topics"]}
-
-    overall_score = _weighted_average(answer_rows, questions_by_id, 2)
-    overall_calibration = _weighted_average(answer_rows, questions_by_id, 3)
-    qcount = len(answer_rows)
-
-    # Per-topic aggregates → topic_session rows
-    grouped_answer_rows: dict[int, list[tuple[str, int, float, float]]] = {}
-    for row in answer_rows:
-        grouped_answer_rows.setdefault(row[1], []).append(row)
-
-    for topic_id, topic_answer_rows in grouped_answer_rows.items():
-        first_question = questions_by_id.get(topic_answer_rows[0][0])
-        if first_question is None:
-            continue
-        artifact_topic = topics_by_id[first_question["topic_id"]]
-        qcount_t = len(topic_answer_rows)
-        t_score = _weighted_average(topic_answer_rows, questions_by_id, 2)
-        t_calib = _weighted_average(topic_answer_rows, questions_by_id, 3)
-        # floor_difficulty from in-memory state (0 means never passed, store as NULL)
-        floor = state.topics[artifact_topic["id"]].floor_difficulty
-        floor_value: int | None = floor if floor >= 1 else None
-        conn.execute(
-            "INSERT INTO topic_session("
-            "session_id, topic_id, questions_count, topic_score, "
-            "topic_calibration, floor_difficulty, cluster_file_set_json) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(session_id, topic_id) DO NOTHING",
-            (
-                session_id, topic_id, qcount_t, t_score, t_calib,
-                floor_value, json.dumps(artifact_topic["files"]),
-            ),
-        )
-
-    finalize_session(
-        conn,
-        session_id=session_id,
-        total_questions_shown=qcount,
-        overall_score=overall_score,
-        overall_calibration=overall_calibration,
-    )
+def _topic_label(artifact: Artifact, topic_id: str) -> str:
+    """Return the configured display label for one artifact topic."""
+    return next(topic["label"] for topic in artifact["topics"] if topic["id"] == topic_id)
 
 
 def build_app(
@@ -231,17 +110,18 @@ def build_app(
     app.state.history_db_path = history_db_path
     app.state.db_url = db_url
     app.state.artifact = load_artifact(artifact_path)
+    app.state.artifact_snapshot = serialize_artifact_snapshot(app.state.artifact)
 
     demo_mode = os.environ.get("EXAMEN_DEMO_MODE") == "1"
     app.state.demo_mode = demo_mode
 
     @app.get("/healthz", response_class=PlainTextResponse)
-    def healthz() -> str:
+    async def healthz() -> str:
         return "ok"
 
     if demo_mode:
         @app.get("/")
-        async def landing(request: Request) -> Response:
+        def landing(request: Request) -> Response:
             return templates.TemplateResponse(
                 request=request,
                 name="landing.html",
@@ -249,33 +129,47 @@ def build_app(
             )
 
         @app.get("/demo")
-        async def demo_redirect() -> RedirectResponse:
+        def demo_redirect() -> RedirectResponse:
             return RedirectResponse(url="/start", status_code=307)
     else:
         @app.get("/")
-        async def root() -> RedirectResponse:
+        def root() -> RedirectResponse:
             return RedirectResponse(url="/start", status_code=307)
 
     @app.get("/start")
-    async def start(request: Request) -> Response:
+    def start(request: Request) -> Response:
+        artifact: Artifact = app.state.artifact
+        conn = open_db()
+        try:
+            resume_session_id = latest_resumable_session(
+                conn,
+                artifact_json=app.state.artifact_snapshot,
+            )
+        finally:
+            conn.close()
         return templates.TemplateResponse(
             request=request,
             name="start.html",
-            context={"artifact": app.state.artifact, "demo_mode": demo_mode},
+            context={
+                "artifact": artifact,
+                "demo_mode": demo_mode,
+                "resume_session_id": resume_session_id,
+            },
         )
 
     @app.post("/session/start")
-    async def session_start(request: Request) -> Response:
+    def session_start(request: Request) -> Response:
         artifact: Artifact = app.state.artifact
-        topic_ids = [t["id"] for t in artifact["topics"]]
         question_budget = len(artifact["questions"])
-        state = init_session_state(topic_ids=topic_ids, question_budget=question_budget)
-        pool = _question_pool_from_artifact(artifact)
+        replayed = replay_session(artifact, [])
+        question = replayed.current_question
+        if question is None:  # validated artifacts require at least one baseline question
+            raise RuntimeError("quiz artifact did not produce an initial question")
         session_id = f"{artifact['quiz_id']}-{uuid.uuid4().hex[:8]}"
-        sessions.create(session_id, state=state, pool=pool)
 
         conn = open_db()
         try:
+            conn.execute("BEGIN IMMEDIATE")
             repo = upsert_repo(
                 conn,
                 canonical_path=artifact["repo"]["root"],
@@ -290,18 +184,43 @@ def build_app(
                 generator_model=artifact["generator"]["model"],
                 codegraph_version=artifact["generator"]["codegraph_version"],
                 generated_at=artifact["generated_at"],
+                artifact_json=app.state.artifact_snapshot,
             ))
+            current = set_current_question(
+                conn,
+                session_id=session_id,
+                question_id=question["id"],
+            )
+            if current is None:
+                raise RuntimeError("new session could not persist its first question")
+            conn.commit()
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
         finally:
             conn.close()
 
-        question = select_next_question(state, pool)
-        state.asked_question_ids.add(question["id"])
-        state.topics[question["topic_id"]].questions_asked += 1
-        topic_label = next(
-            t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
+        sessions.create(
+            session_id,
+            state=replayed.state,
+            pool=replayed.pool,
+            artifact=artifact,
         )
+        sessions.set_current(
+            session_id,
+            question["id"],
+            shown_at=current.shown_at,
+        )
+        topic_label = _topic_label(artifact, question["topic_id"])
         return _render_question(
-            request, session_id, question, 1, question_budget, topic_label, state,
+            request,
+            session_id,
+            question,
+            1,
+            question_budget,
+            topic_label,
+            replayed.state,
         )
 
     def _expired(request: Request) -> Response:
@@ -322,8 +241,12 @@ def build_app(
         qtotal: int,
         topic_label: str,
         state: SessionState,
+        *,
+        submission_error: str | None = None,
+        status_code: int = 200,
     ) -> Response:
-        sessions.set_current(session_id, question["id"])
+        """Render an already-active question without mutating durable state."""
+        artifact = sessions.artifact(session_id)
         return templates.TemplateResponse(
             request=request,
             name="question.html",
@@ -333,265 +256,317 @@ def build_app(
                 "topic_label": topic_label,
                 "qnum": qnum, "qtotal": qtotal,
                 "code_blocks": build_code_blocks(
-                    Path(app.state.artifact["repo"]["root"]),
+                    Path(artifact["repo"]["root"]),
                     question["context"]["files"],
                 ),
                 "chip_labels": CHIP_LABELS,
                 "beads": build_beads(state, qnum),
+                "submission_error": submission_error,
             },
+            status_code=status_code,
         )
 
-    @app.post("/session/{session_id}/question/{question_id}/submit")
-    async def submit_answer(session_id: str, question_id: str, request: Request) -> Response:
-        # Early exit if session is already finalized; detect duplicates.
-        conn_check = open_db()
-        try:
-            finished_row = conn_check.execute(
-                "SELECT completed_at FROM session WHERE session_id = ?",
-                (session_id,),
-            ).fetchone()
-            if finished_row and finished_row[0]:
-                return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
-            already_answered = conn_check.execute(
-                "SELECT 1 FROM answer WHERE session_id = ? AND question_id = ?",
-                (session_id, question_id),
-            ).fetchone()
-        finally:
-            conn_check.close()
+    def _render_current_question(
+        request: Request,
+        session_id: str,
+        *,
+        submission_error: str | None = None,
+        status_code: int = 200,
+    ) -> Response | None:
+        current_qid = sessions.current(session_id)
+        if current_qid is None:
+            return None
+        artifact = sessions.artifact(session_id)
+        current_q = find_question(artifact, current_qid)
+        if current_q is None:
+            return None
+        state = sessions.state(session_id)
+        topic_label = _topic_label(artifact, current_q["topic_id"])
+        return _render_question(
+            request,
+            session_id,
+            current_q,
+            state.questions_answered + 1,
+            len(artifact["questions"]),
+            topic_label,
+            state,
+            submission_error=submission_error,
+            status_code=status_code,
+        )
 
-        # Live state is in-memory only; a restart loses it. Degrade to a
-        # friendly page. 200 (not 4xx) so the htmx body-swap still happens.
-        if session_id not in sessions:
+    def _submission_error(
+        request: Request,
+        session_id: str,
+        message: str,
+    ) -> Response:
+        """Show validation feedback without leaving an htmx client unchanged."""
+        status_code = 200 if request.headers.get("HX-Request") == "true" else 400
+        response = _render_current_question(
+            request,
+            session_id,
+            submission_error=message,
+            status_code=status_code,
+        )
+        return response if response is not None else _expired(request)
+
+    @app.get("/session/{session_id}/resume")
+    def resume_session(session_id: str, request: Request) -> Response:
+        with sessions.locked(session_id):
+            return _restore_response(session_id, request)
+
+    def _restore_response(session_id: str, request: Request) -> Response:
+        """Reconcile a stale cache from SQLite and render its authoritative state."""
+        sessions.discard(session_id)
+        status = restore_session(
+            open_db=open_db,
+            sessions=sessions,
+            session_id=session_id,
+        )
+        if status == "completed":
+            return RedirectResponse(
+                url=f"/session/{session_id}/results",
+                status_code=303,
+            )
+        if status != "live":
+            return _expired(request)
+        response = _render_current_question(request, session_id)
+        return response if response is not None else _expired(request)
+
+    def _submit_answer_locked(
+        session_id: str,
+        question_id: str,
+        request: Request,
+        form: FormData,
+    ) -> Response:
+        """Process one parsed submission while holding the registry transition lock."""
+        # Every request reconciles from SQLite. A different app instance may
+        # have advanced the durable session since this process cached it.
+        sessions.discard(session_id)
+        restore_status = restore_session(
+            open_db=open_db,
+            sessions=sessions,
+            session_id=session_id,
+        )
+        if restore_status == "completed":
+            return RedirectResponse(
+                url=f"/session/{session_id}/results",
+                status_code=303,
+            )
+        if restore_status != "live":
             return _expired(request)
 
-        if already_answered is not None:
-            # Duplicate submit (double-click / retry). Idempotent: re-render
-            # whatever question is currently on screen, record nothing.
-            current_qid = sessions.current(session_id)
-            artifact: Artifact = app.state.artifact
-            if current_qid is None:  # no question on screen — treat as lost
-                return _expired(request)
-            current_q = _find_question(artifact, current_qid)
-            state = sessions.state(session_id)
-            topic_label = next(
-                t["label"] for t in artifact["topics"]
-                if t["id"] == current_q["topic_id"]
-            )
-            return _render_question(
-                request, session_id, current_q, state.questions_answered + 1,
-                len(artifact["questions"]), topic_label, state,
-            )
+        artifact = sessions.artifact(session_id)
+        question = find_question(artifact, question_id)
+        if question is None:
+            return _expired(request)
 
-        form = await request.form()
+        current_qid = sessions.current(session_id)
+        if current_qid is None:
+            return _restore_response(session_id, request)
+        if question_id != current_qid:
+            current_response = _render_current_question(request, session_id)
+            return current_response if current_response is not None else _expired(request)
+
         confidence_raw = form.get("confidence")
         if not isinstance(confidence_raw, str):
-            raise HTTPException(status_code=400, detail="confidence must be int 1..5")
+            return _submission_error(request, session_id, "confidence must be int 1..5")
         try:
             confidence = int(confidence_raw)
         except ValueError:
-            raise HTTPException(status_code=400, detail="confidence must be int 1..5") from None
+            return _submission_error(request, session_id, "confidence must be int 1..5")
         if confidence not in {1, 2, 3, 4, 5}:
-            raise HTTPException(status_code=400, detail="confidence out of range")
+            return _submission_error(request, session_id, "confidence out of range")
 
         choices = list(form.getlist("choice"))
-        # Coerce to plain strings (form values are always str for non-file inputs)
-        choices_str: list[str] = [c if isinstance(c, str) else "" for c in choices]
-        # Drop empties so a stray "" doesn't pass the min-1 check.
-        choices_str = [c for c in choices_str if c]
-
-        question = _find_question_opt(app.state.artifact, question_id)
-        if question is None:  # stale or forged question id — don't 500/404, degrade
-            return _expired(request)
-        # Both question types require at least one selection. mc has `required` on
-        # the radios so the browser blocks empty submits client-side, but a scripted
-        # POST or an old browser can still slip through — guard server-side too.
+        choices_str = [choice if isinstance(choice, str) else "" for choice in choices]
+        choices_str = [choice for choice in choices_str if choice]
         if not choices_str:
-            raise HTTPException(status_code=400, detail="select at least one answer")
+            return _submission_error(request, session_id, "select at least one answer")
+        if not selected_choices_are_valid(question, choices_str):
+            return _submission_error(request, session_id, "invalid answer selection")
 
-        correctness = _grade(question, choices_str)
-        weight = float(question.get("weight", 1.0))
+        correctness = grade_question(question, choices_str)
         score = brier_score(correctness=correctness, confidence=confidence)
         miscalib = miscalibration_delta(correctness=correctness, confidence=confidence)
+        shown_at = sessions.current_shown_at(session_id)
+        if shown_at is None:
+            return _restore_response(session_id, request)
 
         conn = open_db()
         try:
-            artifact = app.state.artifact
+            conn.execute("BEGIN IMMEDIATE")
             topic = next(t for t in artifact["topics"] if t["id"] == question["topic_id"])
             repo_row = conn.execute(
-                "SELECT repo_id FROM session WHERE session_id = ?", (session_id,),
+                "SELECT repo_id, completed_at FROM session WHERE session_id = ?",
+                (session_id,),
             ).fetchone()
-            if repo_row is None:  # session row gone (e.g. pruned mid-flight)
+            if repo_row is None:
+                conn.rollback()
+                sessions.discard(session_id)
                 return _expired(request)
-            repo_id = repo_row[0]
+            if repo_row[1] is not None:
+                conn.rollback()
+                sessions.discard(session_id)
+                return RedirectResponse(
+                    url=f"/session/{session_id}/results",
+                    status_code=303,
+                )
+            duplicate = conn.execute(
+                "SELECT 1 FROM answer WHERE session_id = ? AND question_id = ?",
+                (session_id, question_id),
+            ).fetchone()
+            if duplicate is not None:
+                conn.rollback()
+                return _restore_response(session_id, request)
+            persisted_current = get_current_question(conn, session_id=session_id)
+            if (
+                persisted_current is None
+                or persisted_current.question_id != question_id
+                or persisted_current.shown_at != shown_at
+            ):
+                conn.rollback()
+                return _restore_response(session_id, request)
+
             topic_id, _ = resolve_topic(
-                conn, repo_id=repo_id,
-                label=topic["label"], files=topic["files"],
+                conn,
+                repo_id=repo_row[0],
+                label=topic["label"],
+                files=topic["files"],
             )
-            now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+            answered_at = datetime.now(UTC).isoformat(timespec="microseconds")
             insert_answer(conn, AnswerRecord(
-                session_id=session_id, question_id=question_id, topic_id=topic_id,
-                question_type=question["type"], difficulty=question["difficulty"],
+                session_id=session_id,
+                question_id=question_id,
+                topic_id=topic_id,
+                question_type=question["type"],
+                difficulty=question["difficulty"],
                 is_drill=bool(question.get("is_drill", False)),
-                confidence=confidence, correctness=correctness, score=score,
+                confidence=confidence,
+                correctness=correctness,
+                score=score,
                 miscalibration_delta=miscalib,
-                shown_at=now_iso, answered_at=now_iso,
+                shown_at=shown_at,
+                answered_at=answered_at,
+                selected_choices=choices_str,
             ))
 
-            # Update in-memory adaptive state
             state = sessions.state(session_id)
-            t_state = state.topics[question["topic_id"]]
-            t_state.miscalib += weight * miscalib
-            state.questions_answered += 1
-            state.budget_remaining -= 1
-            if correctness >= 0.5:
-                on_correct(state, topic_id=question["topic_id"])
-            else:
-                on_wrong(state, topic_id=question["topic_id"])
-
-            # Decide: next question or results?
-            if is_session_complete(state):
-                _finalize(conn, session_id, app.state.artifact, state)
-                sessions.discard(session_id)
-                return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
-            try:
-                next_q = select_next_question(state, sessions.pool(session_id))
-            except NoMoreQuestionsError:
-                _finalize(conn, session_id, app.state.artifact, state)
-                sessions.discard(session_id)
-                return RedirectResponse(url=f"/session/{session_id}/results", status_code=303)
-
-            state.asked_question_ids.add(next_q["id"])
-            state.topics[next_q["topic_id"]].questions_asked += 1
-            topic_label = next(t["label"] for t in artifact["topics"]
-                               if t["id"] == next_q["topic_id"])
-            next_qnum = state.questions_answered + 1
-            return _render_question(
-                request, session_id, next_q, next_qnum,
-                len(artifact["questions"]), topic_label, state,
+            apply_answer_to_state(
+                state,
+                question,
+                correctness=correctness,
+                miscalibration=miscalib,
             )
+            next_q = select_and_mark_next(state, sessions.pool(session_id))
+            if next_q is None:
+                finalize_results(
+                    conn,
+                    session_id=session_id,
+                    artifact=artifact,
+                    state=state,
+                )
+                conn.commit()
+                sessions.discard(session_id)
+                return RedirectResponse(
+                    url=f"/session/{session_id}/results",
+                    status_code=303,
+                )
+
+            next_current = set_current_question(
+                conn,
+                session_id=session_id,
+                question_id=next_q["id"],
+            )
+            if next_current is None:
+                raise RuntimeError("session disappeared while advancing its current question")
+            sessions.set_current(
+                session_id,
+                next_q["id"],
+                shown_at=next_current.shown_at,
+            )
+            conn.commit()
+            topic_label = _topic_label(artifact, next_q["topic_id"])
+            return _render_question(
+                request,
+                session_id,
+                next_q,
+                state.questions_answered + 1,
+                len(artifact["questions"]),
+                topic_label,
+                state,
+            )
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            sessions.discard(session_id)
+            raise
         finally:
             conn.close()
+
+    def _submit_answer_serialized(
+        session_id: str,
+        question_id: str,
+        request: Request,
+        form: FormData,
+    ) -> Response:
+        with sessions.locked(session_id):
+            return _submit_answer_locked(
+                session_id,
+                question_id,
+                request,
+                form,
+            )
+
+    @app.post("/session/{session_id}/question/{question_id}/submit")
+    async def submit_answer(session_id: str, question_id: str, request: Request) -> Response:
+        form = await request.form()
+        return await run_in_threadpool(
+            _submit_answer_serialized,
+            session_id,
+            question_id,
+            request,
+            form,
+        )
 
     @app.get("/session/{session_id}/results")
-    async def results(session_id: str, request: Request) -> Response:
+    def results(session_id: str, request: Request) -> Response:
         conn = open_db()
         try:
-            row = conn.execute(
-                "SELECT total_questions_shown, overall_score, overall_calibration "
-                "FROM session WHERE session_id = ?",
-                (session_id,),
-            ).fetchone()
-            if row is None:  # stale/shared results link — friendly page, not a 404
-                return _expired(request)
-            qshown, overall_score, overall_calib = row
-            repo_path_row = conn.execute(
-                "SELECT r.canonical_path FROM session s JOIN repo r USING(repo_id) "
-                "WHERE s.session_id = ?",
-                (session_id,),
-            ).fetchone()
-            repo_path = repo_path_row[0] if repo_path_row else None
-            topic_rows = conn.execute(
-                "SELECT ts.topic_id, t.current_label, ts.topic_score, "
-                "       ts.topic_calibration, ts.floor_difficulty, "
-                "       (SELECT AVG(a.confidence) FROM answer a "
-                "        WHERE a.session_id = ts.session_id "
-                "          AND a.topic_id = ts.topic_id) AS avg_confidence "
-                "FROM topic_session ts JOIN topic t USING(topic_id) "
-                "WHERE ts.session_id = ? ORDER BY t.current_label",
-                (session_id,),
-            ).fetchall()
-            topics: list[dict[str, Any]] = [
-                {
-                    "id": r[0], "label": r[1], "score": r[2], "calibration": r[3],
-                    "floor": r[4],
-                    "avg_confidence": r[5] if r[5] is not None else 3.0,
-                }
-                for r in topic_rows
-            ]
-            answer_rows = conn.execute(
-                "SELECT question_id, confidence, correctness FROM answer "
-                "WHERE session_id = ? ORDER BY answered_at",
-                (session_id,),
-            ).fetchall()
+            result = load_session_result(conn, session_id=session_id)
         finally:
             conn.close()
-
-        for t in topics:
-            t["abbr"] = (
-                t["label"].split("/")[-1][:4]
-                if "/" in t["label"] else t["label"][:4]
-            ).strip()
-            t["avg_confidence"] = float(t.get("avg_confidence", 3.0))
-            t["verdict"] = topic_verdict(
-                score=float(t["score"]),
-                calibration=float(t["calibration"]),
-                floor=int(t.get("floor") or 0),
-            )
-            t["warn"] = t["avg_confidence"] >= 3.5 and float(t["score"]) < 0.4
-
-        heatmap = heatmap_grid(topics)
-        topics_sorted = sorted(topics, key=lambda x: x["score"])  # worst first
-
-        review = review_items(
-            [
-                {"question_id": r[0], "confidence": r[1], "correctness": r[2]}
-                for r in answer_rows
-            ],
-            app.state.artifact,
-        )
+        if result is None:  # stale/shared results link — friendly page, not a 404
+            return _expired(request)
+        if not result.completed:
+            return RedirectResponse(url=f"/session/{session_id}/resume", status_code=303)
 
         return templates.TemplateResponse(
             request=request, name="results.html",
             context={
-                "qshown": qshown, "overall_score": overall_score or 0.0,
-                "overall_calib": overall_calib or 0.0,
-                "topics": topics_sorted,
-                "heatmap": heatmap,
-                "review": review,
-                "repo_path": repo_path,
+                **build_results_view(result),
                 "demo_mode": app.state.demo_mode,
                 "session_id": session_id,
             },
         )
 
     @app.get("/session/{session_id}/card")
-    async def share_card(session_id: str, request: Request) -> Response:
+    def share_card(session_id: str, request: Request) -> Response:
         """Self-contained, screenshot-ready results card. File paths stripped."""
         conn = open_db()
         try:
-            row = conn.execute(
-                "SELECT total_questions_shown, overall_score, overall_calibration "
-                "FROM session WHERE session_id = ?",
-                (session_id,),
-            ).fetchone()
-            if row is None:
-                return _expired(request)
-            qshown, overall_score, overall_calib = row
-            topic_rows = conn.execute(
-                "SELECT t.current_label, ts.topic_score "
-                "FROM topic_session ts JOIN topic t USING(topic_id) "
-                "WHERE ts.session_id = ? ORDER BY ts.topic_score",
-                (session_id,),
-            ).fetchall()
+            result = load_session_result(conn, session_id=session_id)
         finally:
             conn.close()
+        if result is None:
+            return _expired(request)
+        if not result.completed:
+            return RedirectResponse(url=f"/session/{session_id}/resume", status_code=303)
 
-        score = overall_score or 0.0
-        grade = score_to_grade(score)
-        topics = [
-            {"label": strip_path(label), "pct": round(float(tscore) * 100)}
-            for label, tscore in topic_rows
-        ]
         return templates.TemplateResponse(
             request=request,
             name="card.html",
             context={
-                "grade": grade,
-                "caption": grade_caption(grade),
-                "score_pct": round(score * 100),
-                "calibration": overall_calib or 0.0,
-                "qshown": qshown,
-                "topics": topics,
+                **build_card_view(result),
             },
         )
 

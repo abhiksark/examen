@@ -40,6 +40,8 @@ def test_demo_mode_root_serves_landing_and_demo_serves_quiz(
     assert root.status_code == 200
     # Stub landing template must include the tagline
     assert "you will get a d" in root.text.lower()
+    assert "confidence &times; correctness" in root.text.lower()
+    assert "knowledge &times; calibration" not in root.text.lower()
 
     demo = client.get("/demo")
     assert demo.status_code == 200

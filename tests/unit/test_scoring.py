@@ -38,7 +38,7 @@ def test_brier_confident_wrong() -> None:
 
 
 def test_brier_uncertain_correct() -> None:
-    # confidence 1 (norm 0.0), correctness 1.0 -> partial
+    # confidence 1 (norm 0.0), correctness 1.0 -> zero calibration quality
     # 1 - (1 - 0)^2 = 0
     assert brier_score(correctness=1.0, confidence=1) == 0.0
 

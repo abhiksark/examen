@@ -13,7 +13,7 @@ from examen.viewmodel import topic_verdict
 
 
 @pytest.mark.parametrize(
-    "score, cal, expected_substr",
+    "accuracy, bias, expected_substr",
     [
         (0.85, 0.02, "knew you knew"),                   # high score, calibrated
         (0.85, -0.05, "knew you knew"),                  # high score, near-calibrated
@@ -24,6 +24,8 @@ from examen.viewmodel import topic_verdict
         (0.55, 0.00, "Mixed signal"),                    # in-between
     ],
 )
-def test_topic_verdict_branches(score: float, cal: float, expected_substr: str) -> None:
-    out = topic_verdict(score=score, calibration=cal, floor=2)
+def test_topic_verdict_branches(
+    accuracy: float, bias: float, expected_substr: str,
+) -> None:
+    out = topic_verdict(accuracy=accuracy, calibration_bias=bias, floor=2)
     assert expected_substr.lower() in out.lower()

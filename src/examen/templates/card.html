@@ -65,8 +65,9 @@
     <div class="grade grade-{{ grade }}">{{ grade }}</div>
     <p class="caption">{{ caption }}</p>
     <p class="stats">
-      {{ score_pct }}% correct · {{ qshown }} questions ·
-      calibration {{ "%+.2f"|format(calibration) }}
+      {{ accuracy_pct }}% correct · {{ qshown }} questions ·
+      calibration quality {{ "%.2f"|format(calibration_score) }} ·
+      bias {{ "%+.2f"|format(calibration_bias) }}
     </p>
 
     <div class="topics">

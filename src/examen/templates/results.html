@@ -3,9 +3,11 @@
 {% block title %}Results{% endblock %}
 {% block content %}
 <section class="results">
-  <h1>Score {{ "%.2f"|format(overall_score) }} &nbsp;·&nbsp; Calibration {{ "%+.2f"|format(overall_calib) }}</h1>
+  <h1>Accuracy {{ "%.0f"|format(overall_accuracy * 100) }}%</h1>
   <p class="results__summary">
     {{ qshown }} questions
+    · calibration quality {{ "%.2f"|format(overall_calibration_score) }}
+    · confidence bias {{ "%+.2f"|format(overall_bias) }}
     {%- set warned = topics|selectattr("warn")|list %}
     {% if warned %} · <strong>{{ warned|length }} topic{{ "s" if (warned|length) != 1 }} flagged</strong>{% endif %}
   </p>
@@ -16,6 +18,13 @@
   {% for t in topics %}
     {% with t=t %}{% include "_topic_card.html" %}{% endwith %}
   {% endfor %}
+
+  {% if review_error %}
+  <p class="results__summary" role="status">
+    Per-question review is unavailable because this older session's quiz artifact
+    could not be loaded. Its stored aggregates are still shown above.
+  </p>
+  {% endif %}
 
   {% if review %}
   <section class="review" aria-label="What to revisit">
@@ -33,9 +42,21 @@
         <p class="review-card__file"><code>{{ f.path }}:{{ f.lines }}</code></p>
         {% endfor %}
         {% if it.kind == "mc" %}
+        {% if it.selected_texts is not none %}
+        <p class="review-card__answer">Your answer: {{ it.selected_texts|join(", ") }}</p>
+        {% else %}
+        <p class="review-card__answer">Your answer was not recorded by this older session.</p>
+        {% endif %}
         <p class="review-card__answer">Correct answer: {{ it.correct_text }}</p>
         {% if it.explanation %}<p class="review-card__why">{{ it.explanation }}</p>{% endif %}
         {% else %}
+        {% if it.selected_set is not none %}
+        <p class="review-card__answer">Your selection: <code>{{ it.selected_set|join(", ") }}</code></p>
+        {% if it.missed_set %}<p class="review-card__why">Missed: <code>{{ it.missed_set|join(", ") }}</code></p>{% endif %}
+        {% if it.extra_set %}<p class="review-card__why">Extra: <code>{{ it.extra_set|join(", ") }}</code></p>{% endif %}
+        {% else %}
+        <p class="review-card__answer">Your selection was not recorded by this older session.</p>
+        {% endif %}
         <p class="review-card__answer">Files impacted: <code>{{ it.correct_set|join(", ") }}</code></p>
         <p class="review-card__why">You scored {{ it.score_pct }}% on this blast radius.</p>
         {% endif %}

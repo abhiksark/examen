@@ -1,11 +1,11 @@
 {# src/examen/templates/_topic_card.html #}
-{# Required context: t = {id, label, score, floor, verdict, warn (bool)} #}
+{# Required context: t = {id, label, accuracy, calibration_score, floor, verdict, warn} #}
 <article id="topic-{{ t.id }}"
          class="topic-card{% if t.warn %} topic-card--warn{% endif %}">
   <div class="topic-card__title">{{ t.label }}</div>
   <div class="topic-card__score">
-    {{ "%.2f"|format(t.score) }}
-    <small>floor L{{ t.floor or 0 }}</small>
+    {{ "%.0f"|format(t.accuracy * 100) }}% accuracy
+    <small>calibration {{ "%.2f"|format(t.calibration_score) }} · floor L{{ t.floor or 0 }}</small>
   </div>
   <p class="topic-card__verdict">{{ t.verdict }}</p>
 </article>

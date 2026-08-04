@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import tomllib
 from pathlib import Path
 
 from click.testing import CliRunner
@@ -49,3 +50,17 @@ def test_serve_binds_all_interfaces_in_container() -> None:
     tokens = shlex.split(" ".join(re.findall(r'"([^"]*)"', m.group(1))))
     assert "--host" in tokens
     assert tokens[tokens.index("--host") + 1] == "0.0.0.0"
+
+
+def test_dockerfile_installs_current_project_version() -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    match = re.search(r"pip install --no-cache-dir examen==([0-9][^\s]*)", text)
+    assert match, "Dockerfile must pin the examen PyPI package version"
+
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    expected = pyproject["project"]["version"]
+
+    assert match.group(1) == expected, (
+        f"Dockerfile installs examen=={match.group(1)}, "
+        f"but pyproject.toml declares {expected}"
+    )
