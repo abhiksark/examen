@@ -1,5 +1,5 @@
 # tests/unit/test_weighted_average.py
-"""Tests for serve._weighted_average — importance-weighted aggregation.
+"""Tests for results.weighted_row_average — importance-weighted aggregation.
 
 The runner weights each answer's score (and calibration) by its question's
 `weight`, so a wrong answer on a high-importance question costs more than a
@@ -10,7 +10,7 @@ missing-question default, and the empty-rows guard.
 from __future__ import annotations
 
 from examen.artifact.types import Question
-from examen.serve import _weighted_average
+from examen.results import weighted_row_average as _weighted_average
 
 
 def _q(qid: str, weight: float) -> Question:

@@ -1,5 +1,6 @@
 # tests/smoke/test_ephemeral_mode.py
 """--ephemeral mode uses an in-memory SQLite db that does not persist to disk."""
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -37,3 +38,16 @@ def test_ephemeral_app_survives_gc_between_requests():
 
     second = client.post("/session/start")
     assert second.status_code == 200, second.text
+
+
+def test_separate_ephemeral_apps_do_not_share_session_history() -> None:
+    first_client = TestClient(build_app(artifact_path=FIXTURE, ephemeral=True))
+    second_client = TestClient(build_app(artifact_path=FIXTURE, ephemeral=True))
+
+    first = first_client.post("/session/start")
+    match = re.search(r"/session/([^/]+)/question/", first.text)
+    assert match, "first app did not render a session"
+
+    second_start = second_client.get("/start")
+    assert match.group(1) not in second_start.text
+    assert "Resume it" not in second_start.text

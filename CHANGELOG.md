@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.3.1] — 2026-08-04
+
+### Fixed
+- Accuracy, calibration quality, and confidence bias are now stored and shown
+  as separate measures; grades, trends, heatmaps, and weak-topic ranking use
+  raw weighted correctness.
+- In-flight sessions persist an immutable artifact snapshot, ordered answers,
+  selected choices, and current-question timing, so restart recovery is
+  deterministic and historical review content cannot drift.
+- Concurrent submits, cross-process recovery, first-open migrations, and prune
+  operations are serialized and atomic instead of risking stale progress or
+  partially deleted history.
+- Artifact validation now rejects duplicate topics/questions, invalid drill
+  placement, non-finite or out-of-range weights, and empty, duplicate, or
+  impossible blast-radius answer sets.
+- Retention review shows the user's saved selection and keeps partial Jaccard
+  answers visible with their missed and extra files.
+
+### Changed
+- The bundled generator defaults to Jaccard blast-radius grading, uses aligned
+  10-question diff/path and 15-question repo budgets, and ships enough drills
+  for every example topic.
+- Release builds run the complete type, lint, test, mirror, distribution, and
+  clean-install checks before Trusted Publishing.
+
 ## [0.3.0] — 2026-07-01
 
 First public release. `pip install examen` now works.

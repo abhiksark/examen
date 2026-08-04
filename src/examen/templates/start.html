@@ -28,12 +28,19 @@
   </dl>
 
   <p class="start__counts">
-    {{ artifact.questions | length }} questions · drills on miss · ~{{ ((artifact.questions|length) * 50 // 60) or 1 }} minutes
+    up to {{ artifact.questions | length }} questions · drills replace remaining slots on miss · ~{{ ((artifact.questions|length) * 50 // 60) or 1 }} minutes
   </p>
 
   <form hx-post="/session/start" hx-target="body" hx-swap="outerHTML" class="start__form">
     <button type="submit">Begin</button>
   </form>
+
+  {% if resume_session_id %}
+  <p class="start__note">
+    You have an unfinished run of this quiz.
+    <a href="/session/{{ resume_session_id }}/resume">Resume it</a>.
+  </p>
+  {% endif %}
 
   <p class="start__note">Confidence rated alongside each answer.</p>
 </section>

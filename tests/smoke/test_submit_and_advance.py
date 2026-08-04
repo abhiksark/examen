@@ -52,6 +52,7 @@ def _answer_for(qid: str, *, wrong_api_mc: bool = False) -> dict[str, list[str]]
         "d_bill_1": {"choice": ["a"]},
         "d_bill_2": {"choice": ["a"]},
         "d_api_1": {"choice": ["b" if wrong_api_mc else "a"]},
+        "d_api_2": {"choice": ["a"]},
     }
     return answers[qid]
 
@@ -96,17 +97,17 @@ def client_and_db(tmp_path: Path) -> tuple[TestClient, Path]:
 def test_results_page_after_all_answered(
     client_and_db: tuple[TestClient, Path],
 ) -> None:
-    """Walk through all 5 baseline questions with q4 deliberately wrong and verify
-    grading is recorded, finalize succeeds, results render, and DB invariants hold."""
+    """Follow the adaptive sequence with q4 wrong and verify persisted results."""
     client, db_path = client_and_db
     r = client.post("/session/start")
     sid, _ = _walk_session(client, r, wrong_api_mc=True)
 
     r = client.get(f"/session/{sid}/results")
     assert r.status_code == 200
-    # Redesigned results screen: score/calibration in h1, heatmap section + topic cards.
-    assert "Score" in r.text
-    assert "Calibration" in r.text
+    # Results distinguish correctness from calibration quality and confidence bias.
+    assert "Accuracy" in r.text
+    assert "calibration quality" in r.text
+    assert "confidence bias" in r.text
     assert 'class="heatmap"' in r.text
     assert 'class="topic-card' in r.text
     # Revise CTA closes the retention loop (shown in non-demo builds).
@@ -115,7 +116,7 @@ def test_results_page_after_all_answered(
     # DB invariants
     conn = sqlite3.connect(str(db_path))
     try:
-        # Session completed with all 5 questions
+        # Session completed within the fixture's five-question budget.
         row = conn.execute(
             "SELECT completed_at, total_questions_shown, overall_score "
             "FROM session WHERE session_id = ?",
@@ -123,17 +124,19 @@ def test_results_page_after_all_answered(
         ).fetchone()
         assert row[0] is not None, "session should be completed"
         total_questions_shown = row[1]
-        assert total_questions_shown >= 5
+        assert total_questions_shown == 5
         # Overall score should be > 0 since most answers are correct
         assert row[2] > 0.5, f"overall_score should be > 0.5, got {row[2]}"
 
         ans_rows = conn.execute(
-            "SELECT question_id, correctness FROM answer WHERE session_id = ? "
+            "SELECT question_id, correctness, is_drill FROM answer WHERE session_id = ? "
             "ORDER BY question_id",
             (sid,),
         ).fetchall()
         assert total_questions_shown == len(ans_rows)
-        ans_by_qid = dict(ans_rows)
+        ans_by_qid = {question_id: correctness for question_id, correctness, _ in ans_rows}
+        assert any(is_drill for _, _, is_drill in ans_rows)
+        assert "q5" not in ans_by_qid, "the drill must replace a baseline question"
         for qid in ("q1", "q2", "q3", "q5"):
             if qid in ans_by_qid:
                 assert ans_by_qid[qid] == 1.0, f"{qid} should be right"

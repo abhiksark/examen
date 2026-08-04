@@ -30,6 +30,17 @@ def test_prune_removes_old_sessions(tmp_path: Path) -> None:
     conn.execute(
         "UPDATE session SET started_at = '2025-05-17T10:00:00Z' WHERE session_id = 'old'"
     )
+    # An abandoned session from the same period is pruned as well.
+    insert_session(conn, SessionRecord(
+        session_id="abandoned", repo_id=repo.repo_id, commit_sha="c",
+        branch=None, mode_kind="diff", mode_params_json="{}",
+        artifact_path="/q.json", generator_model="m", codegraph_version="v",
+        generated_at="2025-05-17T10:00:00Z",
+    ))
+    conn.execute(
+        "UPDATE session SET started_at = '2025-05-17T10:00:00Z' "
+        "WHERE session_id = 'abandoned'"
+    )
     # Recent session (today)
     insert_session(conn, SessionRecord(
         session_id="new", repo_id=repo.repo_id, commit_sha="c",

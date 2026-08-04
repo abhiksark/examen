@@ -4,14 +4,17 @@
 
 - `src/examen/cli.py` owns the Click command surface. Keep command orchestration thin and
   put reusable behavior in the relevant domain module.
-- `src/examen/serve.py` composes the FastAPI runner. Live sessions belong in `sessions.py`;
-  result and presentation shaping belongs in `viewmodel.py`.
+- `src/examen/serve.py` composes the FastAPI runner. Deterministic transitions and replay belong
+  in `runtime.py` and `recovery.py`; grading and persisted aggregates belong in `results.py`;
+  live cache state belongs in `sessions.py`; presentation shaping belongs in `viewmodel.py`.
 - `src/examen/artifact/` is the untrusted JSON boundary. Validate before constructing runtime
   state; semantic rules that JSON Schema cannot express belong in the loader.
 - `src/examen/adaptive/` owns question sequencing and scoring. Preserve the separation between
-  normalized answer scores and importance-weighted aggregates.
-- `src/examen/store/` owns SQLite persistence. Evolve stored data through explicit migrations
-  and keep repository/query behavior covered by focused tests.
+  raw correctness, normalized calibration-quality scores, and their importance-weighted
+  aggregates.
+- `src/examen/store/` owns SQLite persistence. Evolve stored data through explicit migrations,
+  keep session artifact snapshots immutable, and preserve enough ordered state to replay an
+  unfinished adaptive session safely after restart.
 - Templates under `src/examen/templates/` and assets under `src/examen/static/` form one UI.
   Keep server-rendered state, HTMX behavior, keyboard behavior, and view models consistent.
 

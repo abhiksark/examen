@@ -21,7 +21,10 @@ re-read the whole repo to guess.
 - `/examen:generate-path <path> [--questions N]`
 - `/examen:generate-repo [--questions N]`
 
-Default `--questions` is 10.
+`--questions` controls the runner's total question budget. The generated
+baseline pool has that many questions; pre-baked drills can replace remaining
+baseline slots after a miss, but do not extend the budget. The default is 10
+for `generate-diff` and `generate-path`, and 15 for `generate-repo`.
 
 ## The graph tools (code-review-graph v2.3.x, MCP)
 
@@ -66,14 +69,15 @@ Two gotchas:
    the graph cannot ground, set `verification.source: "llm_projected"` — do not
    claim codegraph provenance you do not have.
 4. **Weight by importance.** Set each question's `weight` proportional to how
-   important its target is: `1.0` for ordinary baseline questions, up to `~2.5`
+   important its target is: `1.0` for ordinary baseline questions, up to `2.5`
    for top-importance targets (hub + critical-flow + untested), `0.5` for drills.
-   The runner multiplies score and calibration by `weight`, so this makes the
-   result measure comprehension of what actually matters.
+   The runner uses `weight` when aggregating raw accuracy, calibration quality,
+   and confidence bias, so this makes the result measure comprehension of what
+   actually matters without changing normalized per-answer values.
 5. **Don't re-quiz what they already know.** Run
    `examen revise --repo <repo-root> --limit 99` to get every scored topic
    worst-first from the user's history. Prefer targets that are never-quizzed or
-   weak; skip topics already scored high. (Best-effort — topic renames break
+   weak; skip topics with already-high accuracy. (Best-effort — topic renames break
    continuity.)
 6. **Topics come from communities.** Use `list_communities_tool`; take each
    community's source files as `topics[].files` (drop test-dominated
@@ -81,7 +85,11 @@ Two gotchas:
    module; record the community id in `leiden_community_id`.
 7. **Do NOT emit `predict_output` questions.** The schema rejects them because
    the runner cannot grade them safely without a sandbox.
-8. **Validate against `artifact-schema.json`** before writing. Never write an
+8. **Use Jaccard blast-radius scoring by default.** The runner also supports
+   `exact`, but use it only for an intentionally all-or-nothing question. The
+   shared authoring rubric defaults generated questions to `jaccard` so a
+   partially correct set receives partial credit.
+9. **Validate against `artifact-schema.json`** before writing. Never write an
    invalid artifact.
 
 ## Mode-specific prompts
@@ -105,5 +113,5 @@ Ready. Run: examen serve .examen/quizzes/quiz-<uuid>.json
 
 - `generator.model` = the model you are running on (e.g. `claude-opus-4-8`)
 - `generator.codegraph_version` = what `code-review-graph --version` returns
-- `generator.skill_version` = `0.2.0` (this skill version)
+- `generator.skill_version` = `0.3.1` (this bundled skill version)
 - `schema_version` = `1` (integer)

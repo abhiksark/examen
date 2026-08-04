@@ -13,16 +13,22 @@ from examen.serve import build_app
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "example_quiz_small.json"
 
-# Correct answers for the fixture (q1=b, q2/q5 full sets, q3=a, q4=a).
-_ANSWERS: list[tuple[str, dict[str, list[str]]]] = [
-    ("q1", {"choice": ["b"]}),
-    ("q2", {"choice": [
+# Correct answers for every question the adaptive runner may render.
+_ANSWERS: dict[str, dict[str, list[str]]] = {
+    "q1": {"choice": ["b"]},
+    "q2": {"choice": [
         "src/auth/session.py", "src/auth/middleware.py", "src/api/users.py",
-    ]}),
-    ("q3", {"choice": ["a"]}),
-    ("q4", {"choice": ["a"]}),
-    ("q5", {"choice": ["src/api/users.py", "src/api/serializers.py"]}),
-]
+    ]},
+    "q3": {"choice": ["a"]},
+    "q4": {"choice": ["a"]},
+    "q5": {"choice": ["src/api/users.py", "src/api/serializers.py"]},
+    "d_auth_1": {"choice": ["a"]},
+    "d_auth_2": {"choice": ["b"]},
+    "d_bill_1": {"choice": ["a"]},
+    "d_bill_2": {"choice": ["a"]},
+    "d_api_1": {"choice": ["a"]},
+    "d_api_2": {"choice": ["a"]},
+}
 
 
 @pytest.fixture
@@ -32,16 +38,25 @@ def client(tmp_path: Path) -> TestClient:
 
 
 def _complete_quiz(client: TestClient) -> str:
-    html = client.post("/session/start").text
-    m = re.search(r"/session/([^/]+)/question/", html)
-    assert m, "could not extract session_id from /session/start"
-    sid = m.group(1)
-    for qid, choices in _ANSWERS:
-        client.post(
-            f"/session/{sid}/question/{qid}/submit",
-            data={**choices, "confidence": "4"},
+    response = client.post("/session/start")
+    session_id: str | None = None
+    for _ in range(20):
+        match = re.search(
+            r"(/session/([^/]+)/question/([^/]+)/submit)",
+            response.text,
         )
-    return sid
+        assert match, "quiz did not render the next submit action"
+        action, session_id, question_id = match.groups()
+        response = client.post(
+            action,
+            data={**_ANSWERS[question_id], "confidence": "4"},
+            follow_redirects=False,
+        )
+        assert response.status_code in {200, 303}
+        if response.status_code == 303:
+            assert response.headers["location"] == f"/session/{session_id}/results"
+            return session_id
+    raise AssertionError("quiz did not complete within 20 rendered questions")
 
 
 def test_card_is_self_contained_and_path_free(client: TestClient) -> None:

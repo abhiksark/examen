@@ -108,7 +108,7 @@ def test_quiz_completes_normally_after_duplicate_submit(
         f"/session/{sid}/question/{first_qid}/submit",
         data={"confidence": "4", "choice": "a"},
     )
-    for _ in range(20):  # bounded walk; fixture quiz is 5 questions
+    for _ in range(20):  # bounded walk; fixture budget is five questions
         m = re.search(r"/session/[^/]+/question/([^/]+)/submit", r.text)
         if not m:
             break

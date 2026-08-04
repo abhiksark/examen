@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import Path
 
-SKILL_DIR = Path(__file__).resolve().parents[2] / "skill" / "examen"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SKILL_DIR = REPO_ROOT / "skill" / "examen"
 
 # ponytail: pinned to code-review-graph 2.3.x MCP surface. If crg renames/adds a
 # tool, update this set (source of truth: `@mcp.tool()` defs in
@@ -75,6 +77,43 @@ def test_skill_uses_only_valid_query_patterns() -> None:
     referenced = set(_PATTERN_RE.findall(_skill_text()))
     bad = referenced - REAL_PATTERNS
     assert not bad, f"skill uses invalid query_graph patterns: {sorted(bad)}"
+
+
+def test_skill_question_defaults_match_mode_prompts() -> None:
+    """Shared guidance and mode prompts must agree on total runner budgets."""
+    skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert re.search(
+        r"The default is 10\s+for `generate-diff` and `generate-path`, "
+        r"and 15 for `generate-repo`",
+        skill,
+    )
+    assert "drills can replace remaining" in skill
+    assert "do not extend the budget" in skill
+
+    expected_defaults = {
+        "generate_diff.md": 10,
+        "generate_path.md": 10,
+        "generate_repo.md": 15,
+    }
+    for prompt_name, expected_default in expected_defaults.items():
+        prompt = (SKILL_DIR / "prompts" / prompt_name).read_text(encoding="utf-8")
+        match = re.search(r"`--questions N` \(default (\d+)", prompt)
+        assert match, f"{prompt_name}: missing an explicit --questions default"
+        assert int(match.group(1)) == expected_default
+
+
+def test_bundled_skill_version_and_drill_contract_match_release() -> None:
+    """Bundled generator metadata and example stay aligned with the package."""
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    package_version = pyproject["project"]["version"]
+    skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert f"`generator.skill_version` = `{package_version}`" in skill
+
+    example = json.loads(
+        (SKILL_DIR / "examples" / "example_quiz.json").read_text(encoding="utf-8")
+    )
+    assert example["generator"]["skill_version"] == package_version
+    assert all(len(drills) >= 2 for drills in example["drill_questions"].values())
 
 
 def test_example_blast_radius_uses_file_based_impact() -> None:

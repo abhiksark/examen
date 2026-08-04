@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ VALID_CHOICE_BY_QID = {
     "d_bill_1": "a",
     "d_bill_2": "a",
     "d_api_1": "a",
+    "d_api_2": "a",
 }
 
 
@@ -86,6 +88,43 @@ def test_mc_rejects_empty_choice(tmp_path: Path) -> None:
         f"/session/{sid}/question/{qid}/submit", data={"confidence": "2"},
     )
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("qid", "choices"),
+    [
+        ("q1", ["not-an-option"]),
+        ("q2", ["not-a-candidate"]),
+        ("q2", ["src/auth/session.py", "src/auth/session.py"]),
+    ],
+)
+def test_submit_rejects_forged_or_duplicate_choices_without_advancing(
+    tmp_path: Path,
+    qid: str,
+    choices: list[str],
+) -> None:
+    artifact_path = _artifact_with_only_question(tmp_path, qid)
+    db_path = tmp_path / "h.db"
+    client = TestClient(build_app(artifact_path=artifact_path, history_db_path=db_path))
+    sid, current_qid = _start(client)
+
+    response = client.post(
+        f"/session/{sid}/question/{current_qid}/submit",
+        data={"confidence": "2", "choice": choices},
+    )
+
+    assert response.status_code == 400
+    with sqlite3.connect(str(db_path)) as conn:
+        answer_count = conn.execute(
+            "SELECT COUNT(*) FROM answer WHERE session_id = ?",
+            (sid,),
+        ).fetchone()[0]
+        durable_current = conn.execute(
+            "SELECT current_question_id FROM session WHERE session_id = ?",
+            (sid,),
+        ).fetchone()[0]
+    assert answer_count == 0
+    assert durable_current == current_qid
 
 
 def test_submit_rejects_missing_confidence(client: TestClient) -> None:

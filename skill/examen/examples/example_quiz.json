@@ -5,7 +5,7 @@
   "generator": {
     "model": "claude-opus-4-7",
     "codegraph_version": "2.3.3",
-    "skill_version": "0.2.0"
+    "skill_version": "0.3.1"
   },
   "repo": {
     "root": "/tmp/fixture-repo",
@@ -131,6 +131,13 @@
         "context": { "files": [{ "path": "src/api/users.py", "lines": "1-15" }] },
         "prompt": "What does /users/me return?",
         "answer": { "options": [{ "id": "a", "text": "Current user" }, { "id": "b", "text": "All users" }, { "id": "c", "text": "Open invoices" }, { "id": "d", "text": "Session middleware config" }], "correct": "a" },
+        "verification": { "source": "codegraph", "queries": [] }
+      },
+      {
+        "id": "d_api_2", "topic_id": "api", "type": "mc", "difficulty": 1, "weight": 0.5, "is_drill": true,
+        "context": { "files": [{ "path": "src/api/users.py", "lines": "15-30" }] },
+        "prompt": "What does the users API module expose?",
+        "answer": { "options": [{ "id": "a", "text": "User-facing routes" }, { "id": "b", "text": "Invoice calculations" }, { "id": "c", "text": "Session token storage" }, { "id": "d", "text": "Database migrations" }], "correct": "a" },
         "verification": { "source": "codegraph", "queries": [] }
       }
     ]

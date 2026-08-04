@@ -541,7 +541,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   border-radius: 5px;
   margin-bottom: var(--space-2);
 }
-.review-card--confident_wrong { border-left: 3px solid var(--warn); }
+.review-card--confident_wrong,
+.review-card--partial { border-left: 3px solid var(--warn); }
 
 .review-card__summary {
   display: flex;
@@ -561,7 +562,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   text-transform: uppercase;
   color: var(--muted);
 }
-.review-card--confident_wrong .review-card__tag { color: var(--warn); }
+.review-card--confident_wrong .review-card__tag,
+.review-card--partial .review-card__tag { color: var(--warn); }
 
 .review-card__topic {
   font-family: var(--font-mono);

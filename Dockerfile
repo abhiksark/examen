@@ -4,7 +4,7 @@ FROM python:3.11-slim
 WORKDIR /app
 
 # Install the PyPI package version matching pyproject.toml; guarded by tests.
-RUN pip install --no-cache-dir examen==0.3.0
+RUN pip install --no-cache-dir examen==0.3.1
 
 # Copy the canned fixture quiz the hosted demo will serve
 COPY skill/examen/examples/example_quiz.json /app/quiz.json

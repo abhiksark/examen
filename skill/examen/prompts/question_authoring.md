@@ -35,7 +35,9 @@ The answer key comes from the graph, file-based:
 - `correct_set` = that impacted set.
 - `candidates` = `correct_set` plus 1–3 plausible distractor files (files that
   import nearby symbols but are NOT in the impacted set).
-- `scoring` = `"jaccard"`.
+- `scoring` = `"jaccard"` by default so partially correct sets receive partial
+  credit. The schema and runner also support `"exact"`; use it only when the
+  question intentionally requires an all-or-nothing whole-set match.
 - `verification` MUST record the exact call and claim only the provenance you
   have:
 
@@ -58,15 +60,16 @@ If you could not ground the set with the graph, set
 
 ## Importance → weight
 
-The runner multiplies each question's score and calibration by its `weight`, so
-weight is how you make the result reflect comprehension of what matters.
+The runner uses each question's `weight` when aggregating raw accuracy,
+calibration quality, and confidence bias, so weight makes the result reflect
+comprehension of what matters without changing normalized per-answer values.
 
 - Score each target by how many importance signals it hits — on a critical flow
   (`list_flows_tool`), high blast radius (`get_impact_radius_tool` /
   `get_hub_nodes_tool`), under-tested (`get_knowledge_gaps_tool`).
-- `weight`: `1.0` baseline; `~1.5` for a target hitting two signals; up to `~2.5`
+- `weight`: `1.0` baseline; `~1.5` for a target hitting two signals; up to `2.5`
   for a target hitting all three (e.g. a high-degree function on a top critical
-  flow with no tests). Keep `weight > 0`; do not exceed ~2.5 or one question
+  flow with no tests). Keep `weight > 0`; do not exceed `2.5` or one question
   dominates the topic.
 - Drill questions stay `weight: 0.5`.
 
@@ -82,4 +85,6 @@ weight is how you make the result reflect comprehension of what matters.
 
 For each topic, generate **at least 2 drill questions at difficulty 1–2** in
 addition to the baseline questions. Drill questions live in
-`drill_questions[topic_id]`, have `is_drill: true`, and `weight: 0.5`.
+`drill_questions[topic_id]`, have `is_drill: true`, and `weight: 0.5`. They are
+pre-baked alternatives: when shown after a miss they consume remaining slots
+from the runner's total `--questions` budget.
