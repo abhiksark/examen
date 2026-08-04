@@ -162,6 +162,43 @@ def test_topic_queries_ignore_unfinished_partial_aggregates(tmp_path: Path) -> N
     assert [accuracy for _attempt_at, accuracy in trend] == [0.7]
 
 
+def test_topic_queries_default_missing_completed_accuracy_to_zero(tmp_path: Path) -> None:
+    db = tmp_path / "h.db"
+    conn = open_db(db)
+    repo = upsert_repo(conn, canonical_path="/proj", display_name="proj")
+    _seed_topic_session(
+        conn,
+        repo_id=repo.repo_id,
+        session_id="legacy-empty",
+        generated_at="2026-01-01T00:00:00Z",
+        label="src/auth",
+        accuracy=0.7,
+        calibration=0.0,
+        files=["src/auth/a.py"],
+    )
+    conn.execute(
+        "UPDATE topic_session SET topic_accuracy = NULL "
+        "WHERE session_id = 'legacy-empty'"
+    )
+
+    weak = queries.weakest_topics(conn, repo_id=repo.repo_id, limit=3)
+    trend = queries.score_trend(
+        conn,
+        repo_id=repo.repo_id,
+        topic_label="src/auth",
+    )
+    conn.close()
+
+    assert weak[0][1] == 0.0
+    assert [accuracy for _attempt_at, accuracy in trend] == [0.0]
+    result = CliRunner().invoke(
+        main,
+        ["revise", "--history-db", str(db), "--repo", "/proj"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "0.00  src/auth" in result.output
+
+
 # --- end-to-end command -----------------------------------------------------
 
 def test_revise_prints_topics_and_command(tmp_path: Path) -> None:

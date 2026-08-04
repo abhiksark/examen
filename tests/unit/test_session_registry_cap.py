@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from examen.adaptive.loop import QuestionPool, init_session_state
 from examen.artifact.loader import load_artifact
 from examen.runtime import question_pool_from_artifact
@@ -54,3 +56,12 @@ def test_registry_stores_artifact_and_current_question_display_time() -> None:
     assert registry.pool("s1") is pool
     assert registry.current("s1") == "q4"
     assert registry.current_shown_at("s1") == "2026-08-04T10:00:00+00:00"
+
+
+def test_registry_rejects_live_session_without_artifact_snapshot() -> None:
+    state, pool = _mk()
+    registry = SessionRegistry(max_live=1)
+    registry.create("s1", state=state, pool=pool)
+
+    with pytest.raises(RuntimeError, match="no artifact snapshot"):
+        registry.artifact("s1")

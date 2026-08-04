@@ -465,7 +465,7 @@ def test_concurrent_final_submit_is_idempotent(tmp_path: Path) -> None:
     start = first_client.post("/session/start")
     session_id, question_id, action = _extract_submit_action(start.text)
     payload = _payload(_questions_by_id(artifact)[question_id], confidence=5)
-    barrier = Barrier(2)
+    barrier = Barrier(2, timeout=30)
 
     def submit(client: TestClient) -> int:
         barrier.wait()
@@ -501,7 +501,7 @@ def test_concurrent_apps_final_submit_is_idempotent(tmp_path: Path) -> None:
     start = first_client.post("/session/start")
     session_id, question_id, action = _extract_submit_action(start.text)
     payload = _payload(_questions_by_id(artifact)[question_id], confidence=5)
-    barrier = Barrier(2)
+    barrier = Barrier(2, timeout=30)
 
     def submit(client: TestClient) -> int:
         barrier.wait()
@@ -533,7 +533,7 @@ def test_concurrent_apps_can_start_sessions_for_the_same_repo(tmp_path: Path) ->
         )
         for _ in range(2)
     ]
-    barrier = Barrier(2)
+    barrier = Barrier(2, timeout=30)
 
     def start(client: TestClient) -> int:
         barrier.wait()
@@ -619,7 +619,7 @@ def test_concurrent_apps_cannot_move_durable_progress_backward(tmp_path: Path) -
     session_id, question_id, action = _extract_submit_action(start.text)
     assert question_id == "q4"
     payload = _payload(_questions_by_id(artifact)[question_id], confidence=5)
-    barrier = Barrier(2)
+    barrier = Barrier(2, timeout=30)
 
     def submit(client: TestClient) -> tuple[int, str]:
         barrier.wait()

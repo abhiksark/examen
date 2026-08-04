@@ -7,33 +7,16 @@ import sqlite3
 from collections.abc import Callable
 from typing import Literal
 
-from examen.artifact.types import Artifact
 from examen.results import finalize_results, load_session_artifact
 from examen.runtime import SessionReplayError, replay_session
 from examen.sessions import SessionRegistry
 from examen.store.session import (
     get_current_question,
-    get_session_artifact_json,
     list_answers,
     set_current_question,
 )
 
 RestoreStatus = Literal["live", "completed", "unavailable"]
-
-
-def _metadata_matches_snapshot(
-    session_id: str,
-    row: sqlite3.Row | tuple[object, ...],
-    artifact: Artifact,
-) -> bool:
-    return bool(
-        artifact["repo"]["commit"] == row[1]
-        and artifact["mode"]["kind"] == row[2]
-        and artifact["generated_at"] == row[3]
-        and artifact["generator"]["model"] == row[4]
-        and artifact["generator"]["codegraph_version"] == row[5]
-        and session_id.startswith(f"{artifact['quiz_id']}-")
-    )
 
 
 def restore_session(
@@ -50,23 +33,19 @@ def restore_session(
         # stale restorer to move durable progress backward.
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT completed_at, commit_sha, mode_kind, generated_at, "
-            "generator_model, codegraph_version "
-            "FROM session WHERE session_id = ?",
+            "SELECT completed_at FROM session WHERE session_id = ?",
             (session_id,),
         ).fetchone()
         if row is None:
             return "unavailable"
         if row[0] is not None:
             return "completed"
-        if get_session_artifact_json(conn, session_id=session_id) is None:
-            return "unavailable"
 
         artifact, _artifact_error = load_session_artifact(
             conn,
             session_id=session_id,
         )
-        if artifact is None or not _metadata_matches_snapshot(session_id, row, artifact):
+        if artifact is None:
             return "unavailable"
         answers = list_answers(conn, session_id=session_id)
         try:

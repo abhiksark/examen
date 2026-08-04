@@ -37,6 +37,7 @@ def test_history_lists_sessions(tmp_path: Path) -> None:
     assert "s1" in result.output
     assert "accuracy=0.62" in result.output
     assert "calibration=0.71" in result.output
+    assert "bias=+0.05" in result.output
     assert "foo" in result.output
 
 
@@ -66,6 +67,22 @@ def test_trend_emits_ascii(tmp_path: Path) -> None:
     ])
     assert result.exit_code == 0
     assert "0.62" in result.output
+
+
+def test_trend_defaults_missing_completed_accuracy_to_zero(tmp_path: Path) -> None:
+    db = tmp_path / "h.db"
+    _seed(db)
+    conn = open_db(db)
+    conn.execute("UPDATE session SET overall_accuracy = NULL WHERE session_id = 's1'")
+    conn.close()
+
+    result = CliRunner().invoke(
+        main,
+        ["trend", "--history-db", str(db), "--repo", "/foo"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "0.00" in result.output
 
 
 def test_trend_orders_retakes_by_attempt_time_not_artifact_time(tmp_path: Path) -> None:

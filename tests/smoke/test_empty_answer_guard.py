@@ -143,3 +143,37 @@ def test_submit_rejects_out_of_range_confidence(client: TestClient) -> None:
         data={"confidence": "9", "choice": _valid_choice(qid)},
     )
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ({"confidence": "9", "choice": "b"}, "confidence out of range"),
+        ({"confidence": "2", "choice": "not-an-option"}, "invalid answer selection"),
+    ],
+)
+def test_htmx_invalid_submission_rerenders_current_question_with_error(
+    tmp_path: Path,
+    payload: dict[str, str],
+    message: str,
+) -> None:
+    artifact_path = _artifact_with_only_question(tmp_path, "q1")
+    db_path = tmp_path / "h.db"
+    client = TestClient(build_app(artifact_path=artifact_path, history_db_path=db_path))
+    sid, qid = _start(client)
+    action = f"/session/{sid}/question/{qid}/submit"
+
+    response = client.post(
+        action,
+        data=payload,
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert f'role="alert">{message}' in response.text
+    assert f'hx-post="{action}"' in response.text
+    with sqlite3.connect(str(db_path)) as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM answer WHERE session_id = ?",
+            (sid,),
+        ).fetchone()[0] == 0

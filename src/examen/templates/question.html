@@ -13,6 +13,9 @@
 <section class="question">
   <h1 class="question__topic">{{ topic_label }}</h1>
   <p class="question__prompt">{{ question.prompt }}</p>
+  {% if submission_error %}
+    <p class="question__error" role="alert">{{ submission_error }}</p>
+  {% endif %}
 
   {% for block in code_blocks %}
     {% with block=block %}{% include "_code_block.html" %}{% endwith %}

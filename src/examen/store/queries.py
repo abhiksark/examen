@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 SessionSummaryRow = tuple[
     str,
-    str,
+    str | None,
     str | None,
     float | None,
     float | None,
@@ -85,7 +85,7 @@ def score_trend(
                        SELECT AVG(a.correctness) FROM answer a
                        WHERE a.session_id = ts.session_id
                          AND a.topic_id = ts.topic_id
-                   )) AS accuracy
+                   ), 0.0) AS accuracy
             FROM topic_session ts
             JOIN session s USING(session_id)
             JOIN topic t USING(topic_id)
@@ -101,7 +101,7 @@ def score_trend(
             "COALESCE(overall_accuracy, ("
             "  SELECT AVG(a.correctness) FROM answer a "
             "  WHERE a.session_id = session.session_id"
-            ")) AS accuracy FROM session "
+            "), 0.0) AS accuracy FROM session "
             "WHERE repo_id = ? AND completed_at IS NOT NULL "
             "ORDER BY attempt_at, session_id",
             (repo_id,),
@@ -123,7 +123,7 @@ def weakest_topics(
                    SELECT AVG(a.correctness) FROM answer a
                    WHERE a.session_id = ts.session_id
                      AND a.topic_id = ts.topic_id
-               )) AS accuracy,
+               ), 0.0) AS accuracy,
                ts.topic_calibration,
                ts.cluster_file_set_json,
                COALESCE(s.completed_at, s.started_at, s.generated_at) AS attempt_at,

@@ -12,7 +12,8 @@ def _topic(label: str, conf: float, accuracy: float, cal: float) -> dict[str, ob
         "label": label,
         "avg_confidence": conf,
         "accuracy": accuracy,
-        "calibration": cal,
+        "calibration_score": 1.0,
+        "calibration_bias": cal,
     }
 
 

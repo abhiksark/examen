@@ -50,22 +50,6 @@ class SessionResult:
     artifact_error: str | None
 
 
-def weighted_row_average(
-    rows: list[tuple[str, int, float, float]],
-    artifact_questions: dict[str, Question],
-    value_index: int,
-) -> float:
-    """Compatibility helper for importance-weighted tuple-row aggregation."""
-    weighted_total = 0.0
-    total_weight = 0.0
-    for row in rows:
-        question = artifact_questions.get(row[0])
-        weight = float(question.get("weight", 1.0)) if question is not None else 1.0
-        weighted_total += float(row[value_index]) * weight
-        total_weight += weight
-    return weighted_total / total_weight if total_weight else 0.0
-
-
 def _weighted_answer_average(
     answers: list[AnswerRecord],
     artifact_questions: dict[str, Question],

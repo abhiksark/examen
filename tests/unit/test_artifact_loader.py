@@ -31,6 +31,14 @@ def test_parse_valid_artifact_json() -> None:
     assert artifact["schema_version"] == 1
 
 
+def test_parse_rejects_invalid_generated_at_format() -> None:
+    artifact = json.loads(FIXTURE_SMALL.read_text(encoding="utf-8"))
+    artifact["generated_at"] = "not-a-date"
+
+    with pytest.raises(ArtifactLoadError, match=r"not-a-date.*date-time"):
+        parse_artifact(json.dumps(artifact), source="invalid timestamp")
+
+
 def test_parse_rejects_malformed_json() -> None:
     with pytest.raises(
         ArtifactLoadError,
@@ -168,7 +176,7 @@ def test_load_rejects_blast_radius_correct_set_outside_candidates(tmp_path: Path
     bad = tmp_path / "impossible_blast.json"
     bad.write_text(json.dumps(valid))
 
-    with pytest.raises(ArtifactLoadError, match="correct_set.*candidates"):
+    with pytest.raises(ArtifactLoadError, match=r"correct_set.*candidates"):
         load_artifact(bad)
 
 

@@ -185,12 +185,13 @@ def _answer_feedback(
     if question["type"] == "blast_radius":
         correct_set = set(answer.get("correct_set", []))
         selected_set = set(selected_choices or [])
+        has_selections = selected_choices is not None
         return {
             "kind": "blast_radius",
             "correct_set": sorted(correct_set),
-            "selected_set": sorted(selected_set) if selected_choices is not None else None,
-            "missed_set": sorted(correct_set - selected_set),
-            "extra_set": sorted(selected_set - correct_set),
+            "selected_set": sorted(selected_set) if has_selections else None,
+            "missed_set": sorted(correct_set - selected_set) if has_selections else None,
+            "extra_set": sorted(selected_set - correct_set) if has_selections else None,
             "score_pct": round(correctness * 100),
         }
     raise ValueError(f"unsupported question type for review: {question['type']!r}")

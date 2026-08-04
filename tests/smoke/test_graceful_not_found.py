@@ -3,7 +3,7 @@
 
 htmx ignores 4xx/5xx responses, so a raised HTTPException would leave the user
 staring at the old screen (or a raw error). Every lost-session path returns the
-session-expired page with 200 instead.
+    session-unavailable page with 200 instead.
 """
 
 from __future__ import annotations
@@ -36,11 +36,13 @@ def test_submit_to_unknown_question_id_is_graceful(client: TestClient) -> None:
         data={"confidence": "3", "choice": "a"},
     )
     assert r.status_code == 200
-    assert "expired" in r.text.lower()
+    assert "<title>Session unavailable — Examen</title>" in r.text
+    assert "This session is unavailable" in r.text
     assert 'href="/start"' in r.text
 
 
 def test_results_for_unknown_session_is_graceful(client: TestClient) -> None:
     r = client.get("/session/nope-nope/results")
     assert r.status_code == 200
-    assert "expired" in r.text.lower()
+    assert "<title>Session unavailable — Examen</title>" in r.text
+    assert "This session is unavailable" in r.text

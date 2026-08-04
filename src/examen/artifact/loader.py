@@ -14,6 +14,7 @@ import jsonschema
 from examen.artifact.types import Artifact
 
 SUPPORTED_SCHEMA_VERSION = 1
+_FORMAT_CHECKER = jsonschema.FormatChecker()
 
 
 class ArtifactLoadError(Exception):
@@ -134,7 +135,11 @@ def _validate_artifact_data(data: dict[str, Any], *, source: str) -> Artifact:
 
     schema = _load_schema()
     try:
-        jsonschema.validate(instance=data, schema=schema)
+        jsonschema.validate(
+            instance=data,
+            schema=schema,
+            format_checker=_FORMAT_CHECKER,
+        )
     except jsonschema.ValidationError as e:
         raise ArtifactLoadError(
             f"Artifact fails schema validation at {source}: {e.message}"

@@ -109,7 +109,7 @@ but if you're adding to an existing project add it yourself).
 
 Inside that project, open Claude Code and type one of:
 
-```
+```text
 /examen:generate-diff                            # quiz on git diff vs main
 /examen:generate-path src/auth                   # quiz on a directory
 /examen:generate-repo                            # quiz on the whole repo
@@ -118,7 +118,7 @@ Inside that project, open Claude Code and type one of:
 The skill writes a quiz artifact to `.examen/quizzes/quiz-<uuid>.json` in
 the repo root and prints:
 
-```
+```text
 Ready. Run: examen serve .examen/quizzes/quiz-<uuid>.json
 ```
 
@@ -131,7 +131,7 @@ browser opens at `http://127.0.0.1:8780/start`.
 
 Two halves, one JSON contract between them.
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │  Generator  (Claude Code skill: examen)                         │
 │  - Reads code through code-review-graph MCP tools                │
@@ -184,7 +184,7 @@ calibrated honesty can never be mislabeled as "% correct."
 
 ## CLI reference
 
-```
+```text
 examen serve <artifact> [--port N] [--host ADDR] [--history-db PATH] [--no-browser]
 ```
 Open the quiz UI in a browser for a given artifact. Default port `8780`;
@@ -192,26 +192,26 @@ picks the next free port if taken. `--no-browser` is useful for SSH/headless.
 `--host` defaults to `127.0.0.1` (local-only); pass `0.0.0.0` to expose on all
 interfaces, e.g. inside a container.
 
-```
+```text
 examen validate <artifact>
 ```
 Validate an artifact against the schema without serving it — schema
 violations, unsupported `schema_version`, and topic cross-reference errors.
 Exits non-zero on any problem. Useful for catching bad generator output early.
 
-```
+```text
 examen history [--repo PATH]
 ```
 List past sessions across all repos (5 most recent per repo), or filtered to
 one repo's 20 most recent sessions with `--repo /path/to/repo`.
 
-```
+```text
 examen trend --repo PATH [--topic LABEL]
 ```
 ASCII bar chart of overall accuracy over time for one repo; pass `--topic` to
 plot just that topic's trend ("am I getting better at auth?").
 
-```
+```text
 examen revise --repo PATH [--limit N] [--questions N]
 ```
 Surface a repo's weakest topics (lowest accuracy first, with confidence-bias flags)
@@ -219,26 +219,26 @@ and print a ready-to-paste Claude Code command that regenerates a quiz focused
 on those topics' files. Closes the loop: quiz → see weak spots → re-quiz them.
 The runner never calls an LLM; generation stays in the skill.
 
-```
+```text
 examen prune --older-than 30d|6w|6mo|1y [--yes]
 ```
 Delete completed and abandoned sessions older than the given duration.
 Cascades through answers and topic snapshots, then removes orphaned topic and
 repository rows. Confirms unless `--yes`.
 
-```
+```text
 examen skill install [--dest PATH]
 ```
 Copy the Claude Code skill bundle to `~/.claude/skills/examen` (or `--dest`).
 Asks before overwriting an existing install.
 
-```
+```text
 examen generate
 ```
 Stub. Quiz generation lives in the Claude Code skill, not the CLI. Prints a
 pointer and exits with code 2.
 
-```
+```text
 examen --version
 examen --help
 ```
@@ -300,7 +300,7 @@ git diff --check
 
 Project layout:
 
-```
+```text
 src/examen/
 ├── adaptive/      # scoring + state machine
 ├── artifact/      # JSON schema, loader, typed artifact structures

@@ -113,7 +113,14 @@ def test_bundled_skill_version_and_drill_contract_match_release() -> None:
         (SKILL_DIR / "examples" / "example_quiz.json").read_text(encoding="utf-8")
     )
     assert example["generator"]["skill_version"] == package_version
-    assert all(len(drills) >= 2 for drills in example["drill_questions"].values())
+    topic_ids = {topic["id"] for topic in example["topics"]}
+    drill_questions = example["drill_questions"]
+    assert set(drill_questions) == topic_ids
+    assert all(len(drill_questions[topic_id]) >= 2 for topic_id in topic_ids)
+    for question in _all_questions(example):
+        if question["type"] == "mc":
+            explanation = question["answer"].get("explanation", "")
+            assert re.search(r"\bline \d+\b", explanation), question["id"]
 
 
 def test_example_blast_radius_uses_file_based_impact() -> None:

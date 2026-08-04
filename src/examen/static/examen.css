@@ -452,6 +452,15 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   color: var(--fg);
 }
 
+.question__error {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn);
+  color: var(--warn);
+  background: var(--surface-2);
+  font-size: 0.875rem;
+}
+
 .chip-fieldset,
 .answer-fieldset { border: none; padding: 0; margin: var(--space-6) 0 var(--space-3); }
 .chip-fieldset__legend,

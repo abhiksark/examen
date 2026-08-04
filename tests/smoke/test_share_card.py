@@ -85,4 +85,5 @@ def test_card_is_self_contained_and_path_free(client: TestClient) -> None:
 def test_card_for_unknown_session_is_graceful(client: TestClient) -> None:
     r = client.get("/session/does-not-exist/card")
     assert r.status_code == 200
-    assert "expired" in r.text.lower()
+    assert "<title>Session unavailable — Examen</title>" in r.text
+    assert "This session is unavailable" in r.text

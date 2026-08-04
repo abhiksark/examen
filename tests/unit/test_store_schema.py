@@ -80,7 +80,7 @@ def test_v1_database_migrates_to_v2_without_losing_history(tmp_path: Path) -> No
         ) VALUES(
             'legacy', 1, 'abc', 'diff', '{}', '/quiz.json', 'model', 'graph',
             '2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z',
-            '2026-01-01T00:02:00Z', 1, 0.75, -0.25
+            '2026-01-01T00:02:00Z', 3, 0.75, -0.25
         )
         """
     )
@@ -93,20 +93,37 @@ def test_v1_database_migrates_to_v2_without_losing_history(tmp_path: Path) -> No
         INSERT INTO topic_session(
             session_id, topic_id, questions_count, topic_score,
             topic_calibration, floor_difficulty, cluster_file_set_json
-        ) VALUES('legacy', 1, 1, 0.75, -0.25, 2, '["src/example.py"]')
+        ) VALUES('legacy', 1, 3, 0.75, -0.25, 2, '["src/example.py"]')
         """
     )
-    legacy.execute(
+    legacy.executemany(
         """
         INSERT INTO answer(
             session_id, question_id, topic_id, question_type, difficulty,
             is_drill, confidence, correctness, score, miscalibration_delta,
             shown_at, answered_at
-        ) VALUES(
-            'legacy', 'q1', 1, 'mc', 2, 0, 4, 1.0, 0.75, -0.25,
-            '2026-01-01T00:01:10Z', '2026-01-01T00:01:20Z'
-        )
-        """
+        ) VALUES('legacy', ?, 1, 'mc', 2, 0, 4, ?, 0.75, -0.25, ?, ?)
+        """,
+        [
+            (
+                "q2",
+                0.0,
+                "2026-01-01T00:01:11Z",
+                "2026-01-01T00:01:20Z",
+            ),
+            (
+                "q1",
+                1.0,
+                "2026-01-01T00:01:10Z",
+                "2026-01-01T00:01:20Z",
+            ),
+            (
+                "q3",
+                1.0,
+                "2026-01-01T00:01:12Z",
+                "2026-01-01T00:01:21Z",
+            ),
+        ],
     )
     legacy.commit()
     legacy.close()
@@ -120,10 +137,15 @@ def test_v1_database_migrates_to_v2_without_losing_history(tmp_path: Path) -> No
         "current_question_shown_at, overall_accuracy FROM session"
     ).fetchone()
     assert migrated == ("legacy", 0.75, None, None, None, None)
-    migrated_answer = conn.execute(
-        "SELECT question_id, selected_choices_json, answer_sequence FROM answer"
-    ).fetchone()
-    assert migrated_answer == ("q1", None, 1)
+    migrated_answers = conn.execute(
+        "SELECT question_id, selected_choices_json, answer_sequence FROM answer "
+        "ORDER BY answer_sequence"
+    ).fetchall()
+    assert migrated_answers == [
+        ("q1", None, 1),
+        ("q2", None, 2),
+        ("q3", None, 3),
+    ]
     assert conn.execute("SELECT topic_accuracy FROM topic_session").fetchone()[0] is None
 
     session_columns = {
@@ -153,7 +175,7 @@ def test_v1_database_migrates_to_v2_without_losing_history(tmp_path: Path) -> No
 def test_concurrent_first_open_applies_each_migration_once(tmp_path: Path) -> None:
     db_path = tmp_path / "concurrent.db"
     workers = 8
-    barrier = Barrier(workers)
+    barrier = Barrier(workers, timeout=30)
 
     def open_and_read_version() -> int:
         barrier.wait()

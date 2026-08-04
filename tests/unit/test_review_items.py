@@ -26,7 +26,7 @@ def _artifact() -> Artifact:
                 "prompt": "What raises on expiry?",
                 "answer": {
                     "options": [
-                        {"id": "a", "text": "None"},
+                        {"id": "a", "text": "Nothing is raised"},
                         {"id": "b", "text": "TokenExpiredError"},
                     ],
                     "correct": "b", "explanation": "see line 19",
@@ -58,6 +58,7 @@ def test_quadrant_classification() -> None:
     assert review_quadrant(correctness=0.0, confidence=4) == "confident_wrong"
     assert review_quadrant(correctness=0.0, confidence=3) == "unsure_wrong"
     assert review_quadrant(correctness=0.5, confidence=5) == "partial"
+    assert review_quadrant(correctness=0.5, confidence=1) == "partial"
 
 
 def test_confident_correct_is_omitted() -> None:
@@ -97,7 +98,7 @@ def test_mc_feedback_carries_correct_text_and_explanation() -> None:
     assert item["kind"] == "mc"
     assert item["correct_text"] == "TokenExpiredError"
     assert item["explanation"] == "see line 19"
-    assert item["selected_texts"] == ["None"]
+    assert item["selected_texts"] == ["Nothing is raised"]
     assert item["topic"] == "Authentication"
     assert item["files"] == [{"path": "a.py", "lines": "1-9"}]
 
@@ -106,6 +107,7 @@ def test_blast_radius_feedback_carries_correct_set_and_score() -> None:
     answers = [{
         "question_id": "q_blast",
         "confidence": 5,
+        # review_items consumes persisted correctness; it does not grade choices.
         "correctness": 0.5,
         "selected_choices": ["a.py", "c.py"],
     }]
@@ -121,9 +123,16 @@ def test_blast_radius_feedback_carries_correct_set_and_score() -> None:
 
 
 def test_legacy_answer_without_selected_choices_remains_reviewable() -> None:
-    answers = [{"question_id": "q_mc", "confidence": 5, "correctness": 0.0}]
-    item = review_items(answers, _artifact())[0]
-    assert item["selected_texts"] is None
+    answers = [
+        {"question_id": "q_mc", "confidence": 5, "correctness": 0.0},
+        {"question_id": "q_blast", "confidence": 2, "correctness": 1.0},
+    ]
+    items = review_items(answers, _artifact())
+
+    assert items[0]["selected_texts"] is None
+    assert items[1]["selected_set"] is None
+    assert items[1]["missed_set"] is None
+    assert items[1]["extra_set"] is None
 
 
 def test_missing_question_is_skipped() -> None:

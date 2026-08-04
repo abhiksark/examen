@@ -208,7 +208,7 @@ def trend(history_db: Path, repo_path: str, topic: str | None) -> None:
             return
 
         for ts_str, accuracy in rows:
-            bar = "█" * int(round(accuracy * 20))
+            bar = "█" * round(accuracy * 20)
             click.echo(f"  {ts_str}  {accuracy:.2f}  {bar}")
     finally:
         conn.close()

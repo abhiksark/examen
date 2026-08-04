@@ -50,7 +50,8 @@ def test_corrupt_persisted_current_question_shows_expired_page(
     )
     # 200 so the htmx body-swap still happens (htmx does not swap 4xx/5xx).
     assert r.status_code == 200
-    assert "expired" in r.text.lower()
+    assert "<title>Session unavailable — Examen</title>" in r.text
+    assert "This session is unavailable" in r.text
     assert 'href="/start"' in r.text
 
 
@@ -76,7 +77,8 @@ def test_live_cache_cannot_overwrite_divergent_persisted_current_question(
     )
 
     assert response.status_code == 200
-    assert "expired" in response.text.lower()
+    assert "<title>Session unavailable — Examen</title>" in response.text
+    assert "This session is unavailable" in response.text
     with sqlite3.connect(str(db_path)) as conn:
         persisted_current = conn.execute(
             "SELECT current_question_id FROM session WHERE session_id = ?",

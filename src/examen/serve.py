@@ -17,10 +17,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 
 from examen.adaptive.loop import SessionState
@@ -67,6 +68,11 @@ from examen.viewmodel import (
 )
 
 
+def _topic_label(artifact: Artifact, topic_id: str) -> str:
+    """Return the configured display label for one artifact topic."""
+    return next(topic["label"] for topic in artifact["topics"] if topic["id"] == topic_id)
+
+
 def build_app(
     *,
     artifact_path: Path,
@@ -104,17 +110,18 @@ def build_app(
     app.state.history_db_path = history_db_path
     app.state.db_url = db_url
     app.state.artifact = load_artifact(artifact_path)
+    app.state.artifact_snapshot = serialize_artifact_snapshot(app.state.artifact)
 
     demo_mode = os.environ.get("EXAMEN_DEMO_MODE") == "1"
     app.state.demo_mode = demo_mode
 
     @app.get("/healthz", response_class=PlainTextResponse)
-    def healthz() -> str:
+    async def healthz() -> str:
         return "ok"
 
     if demo_mode:
         @app.get("/")
-        async def landing(request: Request) -> Response:
+        def landing(request: Request) -> Response:
             return templates.TemplateResponse(
                 request=request,
                 name="landing.html",
@@ -122,21 +129,21 @@ def build_app(
             )
 
         @app.get("/demo")
-        async def demo_redirect() -> RedirectResponse:
+        def demo_redirect() -> RedirectResponse:
             return RedirectResponse(url="/start", status_code=307)
     else:
         @app.get("/")
-        async def root() -> RedirectResponse:
+        def root() -> RedirectResponse:
             return RedirectResponse(url="/start", status_code=307)
 
     @app.get("/start")
-    async def start(request: Request) -> Response:
+    def start(request: Request) -> Response:
         artifact: Artifact = app.state.artifact
         conn = open_db()
         try:
             resume_session_id = latest_resumable_session(
                 conn,
-                artifact_json=serialize_artifact_snapshot(artifact),
+                artifact_json=app.state.artifact_snapshot,
             )
         finally:
             conn.close()
@@ -151,7 +158,7 @@ def build_app(
         )
 
     @app.post("/session/start")
-    async def session_start(request: Request) -> Response:
+    def session_start(request: Request) -> Response:
         artifact: Artifact = app.state.artifact
         question_budget = len(artifact["questions"])
         replayed = replay_session(artifact, [])
@@ -177,7 +184,7 @@ def build_app(
                 generator_model=artifact["generator"]["model"],
                 codegraph_version=artifact["generator"]["codegraph_version"],
                 generated_at=artifact["generated_at"],
-                artifact_json=serialize_artifact_snapshot(artifact),
+                artifact_json=app.state.artifact_snapshot,
             ))
             current = set_current_question(
                 conn,
@@ -205,9 +212,7 @@ def build_app(
             question["id"],
             shown_at=current.shown_at,
         )
-        topic_label = next(
-            t["label"] for t in artifact["topics"] if t["id"] == question["topic_id"]
-        )
+        topic_label = _topic_label(artifact, question["topic_id"])
         return _render_question(
             request,
             session_id,
@@ -236,6 +241,9 @@ def build_app(
         qtotal: int,
         topic_label: str,
         state: SessionState,
+        *,
+        submission_error: str | None = None,
+        status_code: int = 200,
     ) -> Response:
         """Render an already-active question without mutating durable state."""
         artifact = sessions.artifact(session_id)
@@ -253,12 +261,17 @@ def build_app(
                 ),
                 "chip_labels": CHIP_LABELS,
                 "beads": build_beads(state, qnum),
+                "submission_error": submission_error,
             },
+            status_code=status_code,
         )
 
     def _render_current_question(
         request: Request,
         session_id: str,
+        *,
+        submission_error: str | None = None,
+        status_code: int = 200,
     ) -> Response | None:
         current_qid = sessions.current(session_id)
         if current_qid is None:
@@ -268,10 +281,7 @@ def build_app(
         if current_q is None:
             return None
         state = sessions.state(session_id)
-        topic_label = next(
-            t["label"] for t in artifact["topics"]
-            if t["id"] == current_q["topic_id"]
-        )
+        topic_label = _topic_label(artifact, current_q["topic_id"])
         return _render_question(
             request,
             session_id,
@@ -280,10 +290,27 @@ def build_app(
             len(artifact["questions"]),
             topic_label,
             state,
+            submission_error=submission_error,
+            status_code=status_code,
         )
 
+    def _submission_error(
+        request: Request,
+        session_id: str,
+        message: str,
+    ) -> Response:
+        """Show validation feedback without leaving an htmx client unchanged."""
+        status_code = 200 if request.headers.get("HX-Request") == "true" else 400
+        response = _render_current_question(
+            request,
+            session_id,
+            submission_error=message,
+            status_code=status_code,
+        )
+        return response if response is not None else _expired(request)
+
     @app.get("/session/{session_id}/resume")
-    async def resume_session(session_id: str, request: Request) -> Response:
+    def resume_session(session_id: str, request: Request) -> Response:
         with sessions.locked(session_id):
             return _restore_response(session_id, request)
 
@@ -342,24 +369,21 @@ def build_app(
 
         confidence_raw = form.get("confidence")
         if not isinstance(confidence_raw, str):
-            raise HTTPException(status_code=400, detail="confidence must be int 1..5")
+            return _submission_error(request, session_id, "confidence must be int 1..5")
         try:
             confidence = int(confidence_raw)
         except ValueError:
-            raise HTTPException(
-                status_code=400,
-                detail="confidence must be int 1..5",
-            ) from None
+            return _submission_error(request, session_id, "confidence must be int 1..5")
         if confidence not in {1, 2, 3, 4, 5}:
-            raise HTTPException(status_code=400, detail="confidence out of range")
+            return _submission_error(request, session_id, "confidence out of range")
 
         choices = list(form.getlist("choice"))
         choices_str = [choice if isinstance(choice, str) else "" for choice in choices]
         choices_str = [choice for choice in choices_str if choice]
         if not choices_str:
-            raise HTTPException(status_code=400, detail="select at least one answer")
+            return _submission_error(request, session_id, "select at least one answer")
         if not selected_choices_are_valid(question, choices_str):
-            raise HTTPException(status_code=400, detail="invalid answer selection")
+            return _submission_error(request, session_id, "invalid answer selection")
 
         correctness = grade_question(question, choices_str)
         score = brier_score(correctness=correctness, confidence=confidence)
@@ -461,11 +485,7 @@ def build_app(
                 shown_at=next_current.shown_at,
             )
             conn.commit()
-            topic_label = next(
-                topic["label"]
-                for topic in artifact["topics"]
-                if topic["id"] == next_q["topic_id"]
-            )
+            topic_label = _topic_label(artifact, next_q["topic_id"])
             return _render_question(
                 request,
                 session_id,
@@ -483,9 +503,12 @@ def build_app(
         finally:
             conn.close()
 
-    @app.post("/session/{session_id}/question/{question_id}/submit")
-    async def submit_answer(session_id: str, question_id: str, request: Request) -> Response:
-        form = await request.form()
+    def _submit_answer_serialized(
+        session_id: str,
+        question_id: str,
+        request: Request,
+        form: FormData,
+    ) -> Response:
         with sessions.locked(session_id):
             return _submit_answer_locked(
                 session_id,
@@ -494,8 +517,19 @@ def build_app(
                 form,
             )
 
+    @app.post("/session/{session_id}/question/{question_id}/submit")
+    async def submit_answer(session_id: str, question_id: str, request: Request) -> Response:
+        form = await request.form()
+        return await run_in_threadpool(
+            _submit_answer_serialized,
+            session_id,
+            question_id,
+            request,
+            form,
+        )
+
     @app.get("/session/{session_id}/results")
-    async def results(session_id: str, request: Request) -> Response:
+    def results(session_id: str, request: Request) -> Response:
         conn = open_db()
         try:
             result = load_session_result(conn, session_id=session_id)
@@ -516,7 +550,7 @@ def build_app(
         )
 
     @app.get("/session/{session_id}/card")
-    async def share_card(session_id: str, request: Request) -> Response:
+    def share_card(session_id: str, request: Request) -> Response:
         """Self-contained, screenshot-ready results card. File paths stripped."""
         conn = open_db()
         try:

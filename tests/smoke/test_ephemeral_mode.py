@@ -49,5 +49,7 @@ def test_separate_ephemeral_apps_do_not_share_session_history() -> None:
     assert match, "first app did not render a session"
 
     second_start = second_client.get("/start")
-    assert match.group(1) not in second_start.text
-    assert "Resume it" not in second_start.text
+    session_id = match.group(1)
+    assert session_id not in second_start.text
+    assert f'href="/session/{session_id}/resume"' not in second_start.text
+    assert "/resume" not in second_start.text
