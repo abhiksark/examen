@@ -8,6 +8,9 @@
   To quiz your own code: <code>pip install examen</code>.
 </div>
 {% endif %}
+{% for msg in staleness_messages or [] %}
+<div class="staleness-banner" role="status">{{ msg }}</div>
+{% endfor %}
 <section class="start">
   <h1>Examen</h1>
   <p class="start__lede">A self-examination for code you just shipped.</p>

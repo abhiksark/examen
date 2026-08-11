@@ -8,6 +8,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from examen.cli import _calib_flag, _suggest_generate_command, main
@@ -219,6 +220,24 @@ def test_revise_prints_topics_and_command(tmp_path: Path) -> None:
     assert "src/auth" in result.output
     assert "/examen:generate-path src/auth" in result.output
     assert "confidently wrong" in result.output  # calibration 0.3 -> overconfident
+
+
+def test_revise_defaults_to_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``examen revise`` with no --repo uses the current directory."""
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "h.db"
+    conn = open_db(db)
+    repo = upsert_repo(conn, canonical_path=str(tmp_path.resolve()), display_name="here")
+    _seed_topic_session(
+        conn, repo_id=repo.repo_id, session_id="s1",
+        generated_at="2026-01-01T00:00:00Z", label="auth",
+        accuracy=0.4, calibration=0.2, files=["src/auth/a.py"],
+    )
+    conn.close()
+    result = CliRunner().invoke(main, ["revise", "--history-db", str(db)])
+    assert result.exit_code == 0, result.output
+    assert "auth" in result.output
+    assert "/examen:generate-path" in result.output
 
 
 def test_revise_no_history_is_friendly(tmp_path: Path) -> None:

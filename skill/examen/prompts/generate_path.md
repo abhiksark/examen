@@ -28,7 +28,7 @@ the most important code under that path.
    weighting by importance.
 6. **Validate** against `artifact-schema.json` and write to
    `.examen/quizzes/quiz-<uuid>.json`.
-7. Print the `examen serve` command.
+7. Print: `Ready. Run: examen serve` (full path form optional for older CLIs).
 
 ## Artifact fields specific to this mode
 

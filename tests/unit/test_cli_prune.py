@@ -65,7 +65,7 @@ def test_prune_removes_old_sessions(tmp_path: Path) -> None:
 
 
 def test_skill_install_copies_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`examen skill install` copies skill/ to a destination directory."""
+    """`examen skill install --dest` copies skill/ to a destination directory."""
     src_skill = tmp_path / "src_skill"
     (src_skill / "prompts").mkdir(parents=True)
     (src_skill / "SKILL.md").write_text("# skill")
@@ -75,7 +75,7 @@ def test_skill_install_copies_files(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
     dest = tmp_path / "claude-skills"
     runner = CliRunner()
-    result = runner.invoke(main, ["skill", "install", "--dest", str(dest)])
+    result = runner.invoke(main, ["skill", "install", "--dest", str(dest), "--yes"])
     assert result.exit_code == 0, result.output
     assert (dest / "examen" / "SKILL.md").exists()
     assert (dest / "examen" / "prompts" / "p.md").exists()

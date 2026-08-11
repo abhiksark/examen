@@ -7,7 +7,8 @@ from pathlib import Path
 
 from click.testing import CliRunner
 
-from examen.cli import _skill_source, main
+from examen.cli import main
+from examen.skill_install import skill_source
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "example_quiz_small.json"
 
@@ -38,6 +39,6 @@ def test_validate_rejects_schema_violation(tmp_path: Path) -> None:
 def test_skill_source_resolves_to_a_real_bundle() -> None:
     # In this checkout the bundle resolves (packaged copy or repo-root source),
     # and whatever it resolves to must contain the skill entrypoint.
-    src = _skill_source()
+    src = skill_source()
     assert src is not None
     assert (src / "SKILL.md").is_file()

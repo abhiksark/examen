@@ -17,6 +17,8 @@ import uvicorn
 
 from examen import __version__
 from examen.artifact.loader import ArtifactLoadError, load_artifact
+from examen.doctor import doctor_exit_code, format_doctor_report, run_doctor
+from examen.paths import QuizNotFoundError, find_latest_quiz, resolve_repo_path
 from examen.serve import build_app
 from examen.store import queries
 from examen.store.schema import open_db as _open_db
@@ -27,6 +29,16 @@ _history_db_option = click.option(
     default=lambda: Path.home() / ".examen" / "history.db",
     type=click.Path(path_type=Path),
     help="Path to the longitudinal history SQLite db.",
+)
+
+_repo_option = click.option(
+    "--repo",
+    "repo_path",
+    default=None,
+    help=(
+        "Repo path for history lookups (default: current directory). "
+        "`.` and relative paths are resolved to an absolute path."
+    ),
 )
 
 
@@ -49,7 +61,11 @@ def main() -> None:
 
 
 @main.command()
-@click.argument("artifact", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument(
+    "artifact",
+    required=False,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
 @click.option("--port", default=8780, type=int, help="Port to bind (default 8780).")
 @click.option(
     "--host",
@@ -70,15 +86,34 @@ def main() -> None:
         "Intended for hosted demos."
     ),
 )
+@click.option(
+    "--quiz-dir",
+    default=None,
+    type=click.Path(path_type=Path),
+    help="When ARTIFACT is omitted, find the newest quiz-*.json in this directory.",
+)
 def serve(
-    artifact: Path,
+    artifact: Path | None,
     port: int,
     host: str,
     history_db: Path,
     no_browser: bool,
     ephemeral: bool,
+    quiz_dir: Path | None,
 ) -> None:
-    """Open the quiz UI in a browser for ARTIFACT (a quiz JSON file)."""
+    """Open the quiz UI in a browser for ARTIFACT (a quiz JSON file).
+
+    If ARTIFACT is omitted, serves the newest quiz-*.json under
+    .examen/quizzes/ in the current directory (or --quiz-dir).
+    """
+    if artifact is None:
+        try:
+            artifact = find_latest_quiz(quiz_dir=quiz_dir)
+        except QuizNotFoundError as e:
+            click.echo(str(e), err=True)
+            raise SystemExit(1) from None
+        click.echo(f"Using latest quiz: {artifact}", err=True)
+
     chosen_port = _pick_port(port, host)
     if chosen_port != port:
         click.echo(f"Port {port} taken, using {chosen_port}", err=True)
@@ -127,13 +162,18 @@ def validate(artifact: Path) -> None:
 
 @main.command()
 def generate() -> None:
-    """Stub: quiz generation lives in the Claude Code skill, not the CLI."""
+    """Stub: quiz generation lives in the agent skill, not the CLI process."""
     click.echo(
-        "Quiz generation is not available in the CLI.\n"
-        "Run one of these inside Claude Code:\n"
+        "Quiz generation runs in your coding agent (Claude Code, Codex, or Grok Build),\n"
+        "not inside this CLI. Install the skill, then ask the agent to generate:\n"
+        "  examen skill install\n"
+        "  examen doctor\n"
+        "In the agent:\n"
         "  /examen:generate-diff [--questions N] [--base BRANCH]\n"
         "  /examen:generate-path <path> [--questions N]\n"
-        "  /examen:generate-repo [--questions N]\n",
+        "  /examen:generate-repo [--questions N]\n"
+        "  (or: \"generate an examen quiz on this diff\")\n"
+        "Then: examen serve\n",
         err=True,
     )
     raise SystemExit(2)
@@ -161,15 +201,20 @@ def _print_sessions(rows: list[queries.SessionSummaryRow], repo_name: str) -> No
 
 @main.command()
 @_history_db_option
-@click.option("--repo", "repo_path", default=None, help="Filter by repo canonical path.")
+@_repo_option
 def history(history_db: Path, repo_path: str | None) -> None:
-    """List recent quiz sessions across repos (or one repo with --repo)."""
+    """List recent quiz sessions across repos (or one repo with --repo).
+
+    When --repo is omitted, lists a few sessions per repo. Pass --repo . to
+    filter to the current directory's absolute path.
+    """
     conn = _open_db(history_db)
     try:
-        if repo_path:
-            found = queries.repo_by_path(conn, repo_path)
+        if repo_path is not None:
+            resolved = resolve_repo_path(repo_path)
+            found = queries.repo_by_path(conn, resolved)
             if found is None:
-                click.echo(f"No sessions for repo: {repo_path}")
+                click.echo(f"No sessions for repo: {resolved}")
                 return
             repo_id, display = found
             _print_sessions(
@@ -190,15 +235,21 @@ def history(history_db: Path, repo_path: str | None) -> None:
 
 @main.command()
 @_history_db_option
-@click.option("--repo", "repo_path", required=True, help="Repo canonical path.")
+@click.option(
+    "--repo",
+    "repo_path",
+    default=None,
+    help="Repo path (default: current directory).",
+)
 @click.option("--topic", default=None, help="Filter to a single topic label.")
-def trend(history_db: Path, repo_path: str, topic: str | None) -> None:
+def trend(history_db: Path, repo_path: str | None, topic: str | None) -> None:
     """ASCII trend chart of overall (or per-topic) accuracy over time."""
+    resolved = resolve_repo_path(repo_path)
     conn = _open_db(history_db)
     try:
-        found = queries.repo_by_path(conn, repo_path)
+        found = queries.repo_by_path(conn, resolved)
         if found is None:
-            click.echo(f"No data for repo: {repo_path}")
+            click.echo(f"No data for repo: {resolved}")
             return
         repo_id, _ = found
 
@@ -244,23 +295,33 @@ def _suggest_generate_command(files: list[str], questions: int | None) -> str:
 
 @main.command()
 @_history_db_option
-@click.option("--repo", "repo_path", required=True, help="Repo canonical path.")
+@click.option(
+    "--repo",
+    "repo_path",
+    default=None,
+    help="Repo path (default: current directory).",
+)
 @click.option("--limit", default=3, type=int, help="Number of weak topics to target.")
 @click.option(
     "--questions", default=None, type=int, help="Pass through to the generator command."
 )
-def revise(history_db: Path, repo_path: str, limit: int, questions: int | None) -> None:
+def revise(
+    history_db: Path, repo_path: str | None, limit: int, questions: int | None,
+) -> None:
     """Surface a repo's weakest topics and print a command to re-quiz them.
 
     Ranks topics by raw accuracy (worst first) from your history and prints a
     ready-to-paste Claude Code command that regenerates a quiz focused on those
     topics' files. The runner never calls an LLM; generation stays in the skill.
+
+    Defaults to the current directory so `examen revise` works from a repo root.
     """
+    resolved = resolve_repo_path(repo_path)
     conn = _open_db(history_db)
     try:
-        found = queries.repo_by_path(conn, repo_path)
+        found = queries.repo_by_path(conn, resolved)
         if found is None:
-            click.echo(f"No history for repo: {repo_path}. Take a quiz first.")
+            click.echo(f"No history for repo: {resolved}. Take a quiz first.")
             return
         repo_id, display = found
         weak = queries.weakest_topics(conn, repo_id=repo_id, limit=limit)
@@ -272,10 +333,30 @@ def revise(history_db: Path, repo_path: str, limit: int, questions: int | None) 
         for label, accuracy, bias, topic_files in weak:
             click.echo(f"  {accuracy:.2f}  {label}{_calib_flag(bias)}")
             files.extend(topic_files)
-        click.echo("\nTo drill these, paste into Claude Code from your repo root:")
-        click.echo(f"  {_suggest_generate_command(files, questions)}\n")
+        click.echo(
+            "\nTo drill these, paste into Claude Code / Codex / Grok Build "
+            "from your repo root:"
+        )
+        click.echo(f"  {_suggest_generate_command(files, questions)}")
+        click.echo("  (or: generate an examen quiz on those paths)\n")
     finally:
         conn.close()
+
+
+@main.command()
+@click.option(
+    "--repo",
+    "repo_path",
+    default=None,
+    type=click.Path(path_type=Path),
+    help="Repo root to check for graph.db (default: current directory).",
+)
+def doctor(repo_path: Path | None) -> None:
+    """Check that the local environment can run the post-merge quiz ritual."""
+    root = Path(repo_path).expanduser().resolve() if repo_path is not None else Path.cwd()
+    checks = run_doctor(root)
+    click.echo(format_doctor_report(checks), nl=False)
+    raise SystemExit(doctor_exit_code(checks))
 
 
 _DURATION_RE = re.compile(r"^(\d+)(d|w|mo|y)$")
@@ -338,37 +419,47 @@ def prune(history_db: Path, older_than: str, yes: bool) -> None:
 
 @main.group()
 def skill() -> None:
-    """Manage the Claude Code skill bundle."""
-
-
-def _skill_source() -> Path | None:
-    """Locate the skill bundle to install, or None if it can't be found.
-
-    Order: explicit override, then the packaged copy (examen/_skill, present in
-    a wheel install), then the repo-root source tree (editable/source checkout).
-    """
-    override = os.environ.get("EXAMEN_SKILL_SOURCE")
-    if override:
-        return Path(override)
-    packaged = Path(__file__).resolve().parent / "_skill"
-    if packaged.is_dir():
-        return packaged
-    repo_skill = Path(__file__).resolve().parents[2] / "skill" / "examen"
-    if repo_skill.is_dir():
-        return repo_skill
-    return None
+    """Manage the examen generator skill (Claude Code, Codex, Grok Build)."""
 
 
 @skill.command("install")
 @click.option(
-    "--dest",
-    default=lambda: Path.home() / ".claude" / "skills",
-    type=click.Path(path_type=Path),
-    help="Destination directory (default ~/.claude/skills).",
+    "--target",
+    "target_spec",
+    default="all",
+    help=(
+        "Where to install: all (default), or comma-separated "
+        "claude,codex,grok."
+    ),
 )
-def skill_install(dest: Path) -> None:
-    """Copy the examen skill bundle to ~/.claude/skills/examen."""
-    src = _skill_source()
+@click.option(
+    "--dest",
+    default=None,
+    type=click.Path(path_type=Path),
+    help=(
+        "Legacy: install only under this skills parent "
+        "(e.g. ~/.claude/skills). Ignores --target."
+    ),
+)
+@click.option(
+    "--yes",
+    is_flag=True,
+    help="Overwrite existing installs without prompting.",
+)
+def skill_install(target_spec: str, dest: Path | None, yes: bool) -> None:
+    """Install the generator skill for coding agents.
+
+    Default installs to Claude Code, Codex, and Grok Build user skill dirs so
+    the same quiz skill works across agents. Graph access is via
+    code-review-graph (MCP or CLI).
+    """
+    from examen.skill_install import (
+        install_skill_bundle,
+        resolve_targets,
+        skill_source,
+    )
+
+    src = skill_source()
     if src is None or not src.exists():
         click.echo(
             "Skill bundle not found. Reinstall examen, or set "
@@ -376,14 +467,52 @@ def skill_install(dest: Path) -> None:
             err=True,
         )
         raise SystemExit(2)
-    target = dest / "examen"
-    if target.exists():
-        if not click.confirm(f"{target} already exists. Overwrite?"):
-            click.echo("Aborted.")
-            return
-        shutil.rmtree(target)
-    shutil.copytree(src, target)
-    click.echo(f"Installed examen skill to {target}")
+
+    if dest is not None:
+        # Legacy single-dest path (tests + power users).
+        target = dest / "examen"
+        if target.exists():
+            if not yes and not click.confirm(f"{target} already exists. Overwrite?"):
+                click.echo("Aborted.")
+                return
+            shutil.rmtree(target)
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, target)
+        click.echo(f"Installed examen skill to {target}")
+        return
+
+    try:
+        targets = resolve_targets(target_spec)
+    except ValueError as exc:
+        click.echo(str(exc), err=True)
+        raise SystemExit(2) from None
+
+    def _confirm(path: Path) -> bool:
+        if yes:
+            return True
+        return bool(click.confirm(f"{path} already exists. Overwrite?"))
+
+    results = install_skill_bundle(
+        targets=targets,
+        source=src,
+        force=yes,
+        confirm_overwrite=None if yes else _confirm,
+    )
+    if any(r.status == "missing_source" for r in results):
+        click.echo("Skill bundle not found.", err=True)
+        raise SystemExit(2)
+
+    for result in results:
+        if result.status == "skipped":
+            click.echo(f"Skipped {result.target}: {result.path}")
+        else:
+            click.echo(f"{result.status.capitalize()} ({result.target}): {result.path}")
+
+    click.echo(
+        "\nNext: examen doctor\n"
+        "In Claude Code / Codex / Grok Build: generate an examen quiz "
+        "(e.g. /examen:generate-diff), then: examen serve"
+    )
 
 
 if __name__ == "__main__":

@@ -1,6 +1,13 @@
 ---
 name: examen
-description: Generate a quiz artifact that tests the developer's comprehension of the most important code in a repo (or a diff/path). Use when the user asks /examen:generate-diff, /examen:generate-path <path>, or /examen:generate-repo. The artifact is consumed by the examen Python runner (`examen serve <quiz.json>`).
+description: >
+  Generate a quiz artifact that tests the developer's comprehension of the most
+  important code in a repo (or a diff/path). Use when the user asks to generate
+  an examen quiz, /examen, /examen:generate-diff, /examen:generate-path,
+  /examen:generate-repo, "quiz me on this diff", "quiz this path", or
+  "examen serve" needs a new artifact. Works in Claude Code, Codex, and Grok
+  Build. The artifact is consumed by the offline examen runner
+  (`examen serve` or `examen serve <quiz.json>`).
 ---
 
 # Examen — quiz generator skill
@@ -15,82 +22,96 @@ execution paths, and least covered by tests — and check whether the developer
 actually understands *that*. The code graph is how you find it; you do not
 re-read the whole repo to guess.
 
+## Agent compatibility
+
+This skill is **agent-agnostic**. Install once for each tool you use:
+
+```bash
+examen skill install              # claude + codex + grok (default)
+examen skill install --target claude
+examen skill install --target codex
+examen skill install --target grok
+examen doctor                     # verifies skill locations + graph
+```
+
+| Agent | User skill path |
+|-------|-----------------|
+| Claude Code | `~/.claude/skills/examen` |
+| Codex | `~/.codex/skills/examen` |
+| Grok Build | `~/.grok/skills/examen` (also reads Claude path via compat) |
+
+Triggers the user may use (all equivalent intent):
+
+- `/examen:generate-diff`, `/examen:generate-path <path>`, `/examen:generate-repo`
+- `/examen` with a mode described in natural language
+- “Generate an examen quiz on this diff/path/repo”
+- “Quiz me on what I just merged”
+
 ## When to invoke
 
-- `/examen:generate-diff [--questions N] [--base BRANCH]`
-- `/examen:generate-path <path> [--questions N]`
-- `/examen:generate-repo [--questions N]`
+- **diff** — quiz on git changes vs a base branch (default `main`)
+- **path** — quiz on a directory or file path
+- **repo** — quiz on the whole repository
 
-`--questions` controls the runner's total question budget. The generated
+`--questions N` controls the runner's total question budget. The generated
 baseline pool has that many questions; pre-baked drills can replace remaining
 baseline slots after a miss, but do not extend the budget. The default is 10
 for `generate-diff` and `generate-path`, and 15 for `generate-repo`.
 
-## The graph tools (code-review-graph v2.3.x, MCP)
+## Graph access: MCP preferred, CLI fallback
 
-These are the real tool names. Do not invent others.
+Prefer **code-review-graph MCP tools** when connected. If MCP is unavailable,
+use the **CLI** (same facts; do not invent graph data).
+
+### MCP tools (code-review-graph v2.3.x)
 
 | You need | Call |
 |---|---|
 | Is the graph built & fresh? | `list_graph_stats_tool` (read `last_updated`); CLI `code-review-graph status` |
 | Most-important targets | `list_flows_tool(sort_by="criticality")`, `get_hub_nodes_tool`, `get_knowledge_gaps_tool` |
 | Topics (clusters) | `list_communities_tool`, `get_community_tool`, `get_architecture_overview_tool` |
-| Blast-radius answer key | `get_impact_radius_tool(changed_files=[<file>], max_depth=2)` — **file-based, not symbol-based** |
-| Symbol relationships | `query_graph_tool(pattern=…, target=…)` — patterns: `callers_of`, `callees_of`, `imports_of`, `importers_of`, `children_of`, `tests_for`, `inheritors_of`, `file_summary` |
+| Blast-radius answer key | `get_impact_radius_tool(changed_files=[<file>], max_depth=2)` — **file-based** |
+| Symbol relationships | `query_graph_tool(pattern=…, target=…)` — `callers_of`, `callees_of`, `imports_of`, `importers_of`, `children_of`, `tests_for`, `inheritors_of`, `file_summary` |
 | Diff orientation | `detect_changes_tool`, `get_affected_flows_tool` |
 
-Two gotchas:
-- Tools disagree on the path field: `get_hub_nodes_tool` returns `file`,
-  `query_graph_tool` returns `file_path`. Read whichever is present.
-- `get_impact_radius_tool` takes **`changed_files` (a list of paths)**. There is
-  no `symbol` argument.
+### CLI fallbacks (no MCP)
+
+Run from the **repo root**:
+
+| You need | Shell |
+|---|---|
+| Freshness | `code-review-graph status` |
+| Build / update | `code-review-graph build` (first time) or `code-review-graph update` |
+| Blast radius | `code-review-graph impact --files <path> [--depth 2]` |
+| Communities | `code-review-graph communities` |
+| Flows | `code-review-graph flows` |
+| Diff impact | `code-review-graph detect-changes` / `impact` with changed files from `git diff` |
+
+Gotchas:
+
+- Tools disagree on path fields: `file` vs `file_path` — read whichever is present.
+- `get_impact_radius_tool` / CLI impact take **files**, not symbols.
+- Graph DB is `.code-review-graph/graph.db` (not the empty `codegraph.db` placeholder).
 
 ## Hard rules
 
-1. **Graph must be built and fresh — check, don't blind-rebuild.** Look for
-   `.code-review-graph/graph.db` (NOT `codegraph.db`, which is a 0-byte
-   placeholder). Call `list_graph_stats_tool` for `last_updated`. If the graph is
-   missing, ask the user before running `code-review-graph build`. If it exists
-   but is stale relative to the working tree, run `code-review-graph update`
-   (incremental) — never a full `build` when an update will do.
-2. **Quiz the most important code (importance-first).** Build the target set from
-   the intersection of three graph signals, **filtered to source** (drop any path
-   under `tests/`, basename `test_*`, or ending `.sql`):
-   - on a **critical flow** — `list_flows_tool(sort_by="criticality")`
-   - high **blast radius** — `get_impact_radius_tool` / `get_hub_nodes_tool`
-   - **under-tested** — `get_knowledge_gaps_tool` (untested_hotspots)
-   A symbol that scores on two or three of these is a prime target. Raw degree
-   alone is a trap (a logging util can be high-degree but trivial) — confirm the
-   centrality reflects real conceptual importance before authoring.
-3. **Blast-radius answer keys come from the graph, not from you.** A
-   `blast_radius` question's `correct_set` MUST be derived from a
-   `get_impact_radius_tool(changed_files=[…])` call, and the exact call recorded
-   in `verification.queries` with `source: "codegraph"`. If you author an answer
-   the graph cannot ground, set `verification.source: "llm_projected"` — do not
-   claim codegraph provenance you do not have.
-4. **Weight by importance.** Set each question's `weight` proportional to how
-   important its target is: `1.0` for ordinary baseline questions, up to `2.5`
-   for top-importance targets (hub + critical-flow + untested), `0.5` for drills.
-   The runner uses `weight` when aggregating raw accuracy, calibration quality,
-   and confidence bias, so this makes the result measure comprehension of what
-   actually matters without changing normalized per-answer values.
-5. **Don't re-quiz what they already know.** Run
-   `examen revise --repo <repo-root> --limit 99` to get every scored topic
-   worst-first from the user's history. Prefer targets that are never-quizzed or
-   weak; skip topics with already-high accuracy. (Best-effort — topic renames break
-   continuity.)
-6. **Topics come from communities.** Use `list_communities_tool`; take each
-   community's source files as `topics[].files` (drop test-dominated
-   communities). Relabel each with a 1–3 word human label from the dominant
-   module; record the community id in `leiden_community_id`.
-7. **Do NOT emit `predict_output` questions.** The schema rejects them because
-   the runner cannot grade them safely without a sandbox.
-8. **Use Jaccard blast-radius scoring by default.** The runner also supports
-   `exact`, but use it only for an intentionally all-or-nothing question. The
-   shared authoring rubric defaults generated questions to `jaccard` so a
-   partially correct set receives partial credit.
-9. **Validate against `artifact-schema.json`** before writing. Never write an
-   invalid artifact.
+1. **Graph must be built and fresh — check, don't blind-rebuild.** If missing,
+   ask before `code-review-graph build`. If stale, prefer `update`.
+2. **Quiz the most important code (importance-first).** Intersection of critical
+   flow, high blast radius, under-tested — **filter out** `tests/`, `test_*`,
+   `.sql`. Raw degree alone is a trap.
+3. **Blast-radius answer keys come from the graph.** Record the exact tool/CLI
+   call in `verification.queries` with `source: "codegraph"`. Otherwise
+   `source: "llm_projected"`.
+4. **Weight by importance:** `1.0` ordinary, up to `2.5` hub+critical+untested,
+   `0.5` drills.
+5. **Don't re-quiz what they already know.** Best-effort:
+   `examen revise` (from repo root) or `examen revise --repo <root> --limit 99`.
+6. **Topics from communities** (source files; human 1–3 word labels).
+7. **Do NOT emit `predict_output`.** Schema rejects it.
+8. **Default blast_radius scoring: `jaccard`.**
+9. **Validate against `artifact-schema.json`** before writing. Prefer
+   `examen validate <path>` after writing. Never leave an invalid artifact.
 
 ## Mode-specific prompts
 
@@ -102,16 +123,24 @@ All three share `prompts/question_authoring.md` for the per-question rubric.
 
 ## Output
 
-Write the artifact to `.examen/quizzes/quiz-<uuid>.json` in the repo root.
-Print:
+Write the artifact to `.examen/quizzes/quiz-<uuid>.json` in the **repo root**.
+Then print **exactly** (prefer path-free serve now that the CLI finds the latest):
 
 ```
-Ready. Run: examen serve .examen/quizzes/quiz-<uuid>.json
+Ready. Run: examen serve
 ```
+
+If the user is on an older CLI, also print the full path form:
+
+```
+examen serve .examen/quizzes/quiz-<uuid>.json
+```
+
+Optionally run `examen validate .examen/quizzes/quiz-<uuid>.json` and fix until OK.
 
 ## Versioning
 
-- `generator.model` = the model you are running on (e.g. `claude-opus-4-8`)
-- `generator.codegraph_version` = what `code-review-graph --version` returns
+- `generator.model` = the model you are running on (e.g. `claude-opus-4`, `gpt-5`, `grok-4`)
+- `generator.codegraph_version` = `code-review-graph --version`
 - `generator.skill_version` = `0.3.1` (this bundled skill version)
 - `schema_version` = `1` (integer)

@@ -86,12 +86,29 @@ take it, see what I don't actually understand.*
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install examen
 
-# 2. Drop the Claude Code skill into ~/.claude/skills/examen.
+# 2. Install the generator skill for your coding agents
+#    (Claude Code, Codex, and Grok Build by default).
 examen skill install
 
-# 3. Install code-review-graph (see its repo for current install command).
+# 3. Install code-review-graph (MCP + CLI used by the skill).
 pip install code-review-graph
+# Wire MCP into detected agents (optional but recommended):
+code-review-graph install
+
+# 4. Sanity-check the local setup.
+examen doctor
 ```
+
+The skill is the same bundle everywhere:
+
+| Agent | Skill path after install |
+|-------|--------------------------|
+| Claude Code | `~/.claude/skills/examen` |
+| Codex | `~/.codex/skills/examen` |
+| Grok Build | `~/.grok/skills/examen` |
+
+Install a subset with `examen skill install --target claude` (or `codex`, `grok`,
+or comma-separated). Grok also discovers Claude skills via compatibility paths.
 
 ### Per-repo setup
 
@@ -107,23 +124,31 @@ but if you're adding to an existing project add it yourself).
 
 ### Generate and take a quiz
 
-Inside that project, open Claude Code and type one of:
+Inside that project, open **Claude Code, Codex, or Grok Build** and ask for a
+quiz (slash form or natural language):
 
 ```text
 /examen:generate-diff                            # quiz on git diff vs main
 /examen:generate-path src/auth                   # quiz on a directory
 /examen:generate-repo                            # quiz on the whole repo
+# or: "generate an examen quiz on this diff"
 ```
 
 The skill writes a quiz artifact to `.examen/quizzes/quiz-<uuid>.json` in
 the repo root and prints:
 
 ```text
-Ready. Run: examen serve .examen/quizzes/quiz-<uuid>.json
+Ready. Run: examen serve
 ```
 
-Run that command (from any shell, doesn't need to be Claude Code), and the
-browser opens at `http://127.0.0.1:8780/start`.
+From any shell (agent not required):
+
+```bash
+examen serve
+```
+
+The browser opens at `http://127.0.0.1:8780/start` (newest quiz under
+`.examen/quizzes/`).
 
 ---
 
@@ -185,12 +210,21 @@ calibrated honesty can never be mislabeled as "% correct."
 ## CLI reference
 
 ```text
-examen serve <artifact> [--port N] [--host ADDR] [--history-db PATH] [--no-browser]
+examen doctor [--repo PATH]
 ```
-Open the quiz UI in a browser for a given artifact. Default port `8780`;
-picks the next free port if taken. `--no-browser` is useful for SSH/headless.
-`--host` defaults to `127.0.0.1` (local-only); pass `0.0.0.0` to expose on all
-interfaces, e.g. inside a container.
+Check that Python, the examen skill install, `code-review-graph`, and a local
+graph database look ready for the post-merge ritual. Exits non-zero with fix
+hints when something is missing.
+
+```text
+examen serve [artifact] [--port N] [--host ADDR] [--history-db PATH] [--no-browser] [--quiz-dir DIR]
+```
+Open the quiz UI in a browser for a given artifact. If `artifact` is omitted,
+serves the newest `quiz-*.json` under `.examen/quizzes/` in the current
+directory (or `--quiz-dir`). Default port `8780`; picks the next free port if
+taken. `--no-browser` is useful for SSH/headless. `--host` defaults to
+`127.0.0.1` (local-only); pass `0.0.0.0` to expose on all interfaces, e.g.
+inside a container.
 
 ```text
 examen validate <artifact>
@@ -203,20 +237,22 @@ Exits non-zero on any problem. Useful for catching bad generator output early.
 examen history [--repo PATH]
 ```
 List past sessions across all repos (5 most recent per repo), or filtered to
-one repo's 20 most recent sessions with `--repo /path/to/repo`.
+one repo with `--repo` (default when set: current directory; `.` works).
 
 ```text
-examen trend --repo PATH [--topic LABEL]
+examen trend [--repo PATH] [--topic LABEL]
 ```
-ASCII bar chart of overall accuracy over time for one repo; pass `--topic` to
-plot just that topic's trend ("am I getting better at auth?").
+ASCII bar chart of overall accuracy over time for one repo (default: current
+directory); pass `--topic` to plot just that topic's trend ("am I getting
+better at auth?").
 
 ```text
-examen revise --repo PATH [--limit N] [--questions N]
+examen revise [--repo PATH] [--limit N] [--questions N]
 ```
 Surface a repo's weakest topics (lowest accuracy first, with confidence-bias flags)
 and print a ready-to-paste Claude Code command that regenerates a quiz focused
-on those topics' files. Closes the loop: quiz → see weak spots → re-quiz them.
+on those topics' files. Defaults to the current directory so `examen revise`
+works from a repo root. Closes the loop: quiz → see weak spots → re-quiz them.
 The runner never calls an LLM; generation stays in the skill.
 
 ```text
@@ -227,16 +263,18 @@ Cascades through answers and topic snapshots, then removes orphaned topic and
 repository rows. Confirms unless `--yes`.
 
 ```text
-examen skill install [--dest PATH]
+examen skill install [--target all|claude,codex,grok] [--dest PATH] [--yes]
 ```
-Copy the Claude Code skill bundle to `~/.claude/skills/examen` (or `--dest`).
-Asks before overwriting an existing install.
+Install the generator skill for coding agents. Default `--target all` copies
+to Claude Code, Codex, and Grok Build user skill dirs. `--dest` is the legacy
+single parent directory (installs as `<dest>/examen`). `--yes` overwrites
+without prompting.
 
 ```text
 examen generate
 ```
-Stub. Quiz generation lives in the Claude Code skill, not the CLI. Prints a
-pointer and exits with code 2.
+Stub. Quiz generation lives in the agent skill (Claude Code / Codex / Grok
+Build), not the CLI process. Prints install + invoke pointers and exits 2.
 
 ```text
 examen --version

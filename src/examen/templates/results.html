@@ -11,6 +11,12 @@
     {%- set warned = topics|selectattr("warn")|list %}
     {% if warned %} · <strong>{{ warned|length }} topic{{ "s" if (warned|length) != 1 }} flagged</strong>{% endif %}
   </p>
+  {% if early_finish_message %}
+  <p class="results__early" role="status">{{ early_finish_message }}</p>
+  {% endif %}
+  {% for msg in staleness_messages or [] %}
+  <div class="staleness-banner" role="status">{{ msg }}</div>
+  {% endfor %}
 
   {% include "_heatmap.html" %}
 
@@ -78,7 +84,7 @@
       In about 3 days, re-test your weak spots. Spacing is where it sticks.
       {% endif %}
     </p>
-    <p><code>examen revise --repo {{ repo_path }}</code></p>
+    <p><code>cd {{ repo_path }} && examen revise</code></p>
   </section>
   {% endif %}
 

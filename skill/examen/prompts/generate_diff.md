@@ -32,7 +32,7 @@ the diff touches.
 7. **Validate** against `artifact-schema.json`. Fix and retry on failure; never
    write an invalid artifact.
 8. Write to `.examen/quizzes/quiz-<uuid>.json` (fresh UUIDv7-style id).
-9. Print: `Ready. Run: examen serve .examen/quizzes/quiz-<uuid>.json`
+9. Print: `Ready. Run: examen serve` (and the full path form for older CLIs)
 
 ## Artifact fields specific to this mode
 

@@ -111,7 +111,7 @@ def test_results_page_after_all_answered(
     assert 'class="heatmap"' in r.text
     assert 'class="topic-card' in r.text
     # Revise CTA closes the retention loop (shown in non-demo builds).
-    assert "examen revise --repo" in r.text
+    assert "examen revise" in r.text
 
     # DB invariants
     conn = sqlite3.connect(str(db_path))

@@ -32,6 +32,7 @@ from examen.adaptive.scoring import (
 from examen.artifact.loader import load_artifact
 from examen.artifact.types import Artifact, Question
 from examen.codeview import build_code_blocks
+from examen.gitmeta import read_git_snapshot, staleness_messages
 from examen.recovery import restore_session
 from examen.results import (
     finalize_results,
@@ -136,6 +137,20 @@ def build_app(
         def root() -> RedirectResponse:
             return RedirectResponse(url="/start", status_code=307)
 
+    def _staleness_for_artifact(artifact: Artifact) -> list[str]:
+        """Non-blocking warnings when the working tree has moved past the quiz."""
+        repo_root = Path(artifact["repo"]["root"])
+        # Prefer the live checkout (cwd) when the artifact root is absolute and
+        # matches; otherwise probe the artifact's recorded root.
+        probe = Path.cwd()
+        if repo_root.is_absolute() and repo_root.exists():
+            probe = repo_root
+        return staleness_messages(
+            artifact_commit=str(artifact["repo"].get("commit") or ""),
+            artifact_dirty=bool(artifact["repo"].get("dirty")),
+            snapshot=read_git_snapshot(probe),
+        )
+
     @app.get("/start")
     def start(request: Request) -> Response:
         artifact: Artifact = app.state.artifact
@@ -154,6 +169,7 @@ def build_app(
                 "artifact": artifact,
                 "demo_mode": demo_mode,
                 "resume_session_id": resume_session_id,
+                "staleness_messages": _staleness_for_artifact(artifact),
             },
         )
 
@@ -540,10 +556,13 @@ def build_app(
         if not result.completed:
             return RedirectResponse(url=f"/session/{session_id}/resume", status_code=303)
 
+        staleness: list[str] = []
+        if result.artifact is not None:
+            staleness = _staleness_for_artifact(result.artifact)
         return templates.TemplateResponse(
             request=request, name="results.html",
             context={
-                **build_results_view(result),
+                **build_results_view(result, staleness=staleness),
                 "demo_mode": app.state.demo_mode,
                 "session_id": session_id,
             },

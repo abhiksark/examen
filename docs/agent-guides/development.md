@@ -3,7 +3,8 @@
 ## Architecture
 
 - `src/examen/cli.py` owns the Click command surface. Keep command orchestration thin and
-  put reusable behavior in the relevant domain module.
+  put reusable behavior in the relevant domain module (`paths.py`, `doctor.py`,
+  `gitmeta.py`, `quiz_flow.py` when present).
 - `src/examen/serve.py` composes the FastAPI runner. Deterministic transitions and replay belong
   in `runtime.py` and `recovery.py`; grading and persisted aggregates belong in `results.py`;
   live cache state belongs in `sessions.py`; presentation shaping belongs in `viewmodel.py`.

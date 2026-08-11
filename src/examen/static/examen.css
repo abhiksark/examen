@@ -623,6 +623,22 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 /* ------------------------------------------------------------------ */
 /* Hosted-demo banner (rendered only when EXAMEN_DEMO_MODE=1)          */
 /* ------------------------------------------------------------------ */
+.staleness-banner {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface-2));
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.results__early {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
 .demo-banner {
   background: var(--surface-2, #fcfaf3);
   border: 1px dashed var(--muted, #6a6660);

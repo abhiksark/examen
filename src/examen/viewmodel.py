@@ -241,7 +241,29 @@ def review_items(
     return items
 
 
-def build_results_view(result: SessionResult) -> dict[str, Any]:
+def early_finish_message(
+    *,
+    questions_shown: int,
+    baseline_budget: int,
+) -> str | None:
+    """Copy when adaptive ends before the full baseline budget is spent."""
+    if baseline_budget <= 0 or questions_shown >= baseline_budget:
+        return None
+    if questions_shown <= 0:
+        return None
+    return (
+        f"Finished early after {questions_shown} of up to {baseline_budget} "
+        "questions — every topic reached a difficulty floor. "
+        "That is normal for the adaptive loop, not a crash."
+    )
+
+
+def build_results_view(
+    result: SessionResult,
+    *,
+    baseline_budget: int | None = None,
+    staleness: list[str] | None = None,
+) -> dict[str, Any]:
     """Shape one completed session for the full results template."""
     topics: list[dict[str, Any]] = []
     for topic in result.topics:
@@ -282,6 +304,18 @@ def build_results_view(result: SessionResult) -> dict[str, Any]:
             result.artifact,
         )
 
+    budget = baseline_budget
+    if budget is None and result.artifact is not None:
+        budget = len(result.artifact["questions"])
+    early = (
+        early_finish_message(
+            questions_shown=result.questions_shown,
+            baseline_budget=budget,
+        )
+        if budget is not None
+        else None
+    )
+
     return {
         "qshown": result.questions_shown,
         "overall_accuracy": result.accuracy,
@@ -292,6 +326,8 @@ def build_results_view(result: SessionResult) -> dict[str, Any]:
         "review": review,
         "review_error": result.artifact_error,
         "repo_path": result.repo_path,
+        "early_finish_message": early,
+        "staleness_messages": list(staleness or []),
     }
 
 

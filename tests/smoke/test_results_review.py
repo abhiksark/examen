@@ -83,5 +83,5 @@ def test_results_renders_review_and_plan(client: TestClient) -> None:
 
     # Forward plan closes the page with the spaced re-quiz command.
     assert 'class="results__plan"' in body
-    assert "examen revise --repo" in body
+    assert "examen revise" in body
     assert "3 days" in body
